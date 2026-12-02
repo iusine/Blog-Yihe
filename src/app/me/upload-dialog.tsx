@@ -5,8 +5,10 @@ import { ImagePlus, Loader2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { toast } from 'sonner'
 import { DialogModal } from '@/components/dialog-modal'
+import { useAuthStore } from '@/hooks/use-auth'
 import { compressImageFile } from '@/lib/image-compress'
 import { ME_BIRTH_DATE, todayLocal, type MePhoto } from '@/lib/me-types'
+import { pushMePhoto } from './services/push-me-photo'
 
 interface UploadDialogProps {
 	open: boolean
@@ -108,6 +110,25 @@ export function UploadDialog({ open, onClose, onUploaded }: UploadDialogProps) {
 
 			const response = await fetch('/api/me/photos', { method: 'POST', body: form })
 			const data = await response.json().catch(() => ({}))
+
+			// 部署环境只读：和「我的足迹」一样，改走 GitHub 提交（需要先完成身份认证）
+			if (!response.ok && (response.status === 503 || data.code === 'READONLY')) {
+				if (!useAuthStore.getState().isAuth) {
+					throw new Error('当前服务器不可写，请先回到首页完成身份认证，再上传照片')
+				}
+
+				toast.info('当前服务器不可写，改为直接提交到 GitHub…')
+				const photo = await pushMePhoto({
+					file: compressed.file,
+					date,
+					title: title.trim(),
+					mime: compressed.file.type || file.type
+				})
+				onUploaded(photo)
+				onClose()
+				return
+			}
+
 			if (!response.ok) throw new Error(data.error || '上传失败')
 
 			onUploaded(data.photo as MePhoto)

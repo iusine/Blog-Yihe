@@ -12,6 +12,11 @@ export interface MePhoto {
 	createdAt: string
 }
 
+/** 时间线顺序：出生在前，然后按照片日期从早到晚 */
+export function sortMePhotos(photos: MePhoto[]) {
+	return [...photos].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
+}
+
 /** 2003-07-03 -> 2003.7.3 */
 export function formatMeDate(date: string) {
 	const [year, month, day] = date.split('-').map(Number)

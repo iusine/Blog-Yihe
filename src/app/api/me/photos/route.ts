@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isWebsiteRequest } from '@/lib/request-guard'
@@ -15,6 +15,14 @@ const EXT_BY_MIME: Record<string, string> = {
 	'image/webp': 'webp',
 	'image/gif': 'gif',
 	'image/avif': 'avif'
+}
+
+/** 只读环境（如 Serverless 部署）统一返回这个信号，前端据此改走 GitHub 提交 */
+function readonlyResponse() {
+	return NextResponse.json(
+		{ error: '当前运行环境不可写，正在改用 GitHub 提交方式保存', code: 'READONLY' },
+		{ status: 503 }
+	)
 }
 
 export async function GET() {
@@ -50,12 +58,13 @@ export async function POST(request: NextRequest) {
 
 	const id = randomUUID()
 	const fileName = `${Date.now()}-${id.slice(0, 8)}.${ext}`
+	const target = path.join(ME_UPLOAD_DIR, fileName)
 
-	await mkdir(ME_UPLOAD_DIR, { recursive: true }).catch(() => null)
 	try {
-		await writeFile(path.join(ME_UPLOAD_DIR, fileName), Buffer.from(await file.arrayBuffer()))
+		await mkdir(ME_UPLOAD_DIR, { recursive: true })
+		await writeFile(target, Buffer.from(await file.arrayBuffer()))
 	} catch {
-		return NextResponse.json({ error: '当前运行环境不可写，图片上传需要可写的服务器或本地开发环境' }, { status: 500 })
+		return readonlyResponse()
 	}
 
 	const photo: MePhoto = {
@@ -69,7 +78,13 @@ export async function POST(request: NextRequest) {
 	}
 
 	const photos = sortMePhotos([...(await readMePhotos()), photo])
-	await writeMePhotos(photos)
+	try {
+		await writeMePhotos(photos)
+	} catch {
+		// 元信息没写成功就把刚存的图片删掉，避免留下孤儿文件
+		await rm(target, { force: true }).catch(() => null)
+		return readonlyResponse()
+	}
 
 	return NextResponse.json({ photo, photos })
 }

@@ -39,6 +39,16 @@ function imageHeightForPhoto(aspect: number, imageW: number, maxImageH: number) 
 	return Math.min(Math.max(64, raw), maxImageH)
 }
 
+/** 从事件目标向上找带 data-photo-id 的最近元素，用于 pointerup 判定点中了哪张照片 */
+function photoIdFromTarget(target: EventTarget | null): string | null {
+	let node = target as HTMLElement | null
+	while (node) {
+		if (node.dataset?.photoId) return node.dataset.photoId
+		node = node.parentElement
+	}
+	return null
+}
+
 type RiverGroup = {
 	year: string
 	items: MePhoto[]
@@ -77,6 +87,8 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 	const movedRef = useRef(false)
 	const hoverRef = useRef(false)
 	const pointerRef = useRef({ x: 0, offset: 0 })
+	/** pointerdown 时命中的照片 id；setPointerCapture 会把 click 劫持到容器，所以改用 pointerup 判定点击 */
+	const downPhotoIdRef = useRef<string | null>(null)
 	const [size, setSize] = useState({ width: 0, height: 0 })
 	/** 每张照片加载到的真实宽高比（宽/高），用来让相框跟随图片比例 */
 	const [ratios, setRatios] = useState<Record<string, number>>({})
@@ -239,6 +251,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 		if (event.pointerType === 'mouse' && event.button !== 0) return
 		draggingRef.current = true
 		movedRef.current = false
+		downPhotoIdRef.current = photoIdFromTarget(event.target)
 		pointerRef.current = { x: event.clientX, offset: offsetRef.current }
 		event.currentTarget.setPointerCapture(event.pointerId)
 	}
@@ -253,6 +266,17 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 
 	const endDrag = () => {
 		draggingRef.current = false
+		downPhotoIdRef.current = null
+	}
+
+	const handlePointerUp = () => {
+		// setPointerCapture 会把 click 劫持到容器，所以用 pointerup 判定：
+		// 没拖动过 + pointerdown 命中了照片，就当作点击打开
+		if (!movedRef.current && downPhotoIdRef.current) {
+			const photo = photos.find(item => item.id === downPhotoIdRef.current)
+			if (photo) onOpenPhoto(photo)
+		}
+		endDrag()
 	}
 
 	const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -279,7 +303,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 			className='river-timeline relative h-[clamp(520px,70vh,780px)] w-full cursor-grab touch-pan-y overflow-hidden select-none active:cursor-grabbing'
 			onPointerDown={handlePointerDown}
 			onPointerMove={handlePointerMove}
-			onPointerUp={endDrag}
+			onPointerUp={handlePointerUp}
 			onPointerCancel={endDrag}
 			onLostPointerCapture={endDrag}
 			onPointerEnter={() => {
@@ -402,11 +426,9 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 								<button
 									key={photo.id}
 									type='button'
+									data-photo-id={photo.id}
 									title={photo.title}
-									onClick={() => {
-										if (movedRef.current) return
-										onOpenPhoto(photo)
-									}}
+									onClick={() => onOpenPhoto(photo)}
 									aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
 									className='absolute cursor-pointer text-left'
 									style={{ left, top: itemTop, width: layout.cardW }}>

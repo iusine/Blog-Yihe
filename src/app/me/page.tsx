@@ -3,8 +3,8 @@ import { readMePhotos } from '@/lib/me-store'
 import { MeClient } from './me-client'
 
 export const metadata: Metadata = {
-	title: '我的人生轨迹',
-	description: '2003.7.3 出生，一路走到现在的人生轨迹。',
+	title: '我的轨迹',
+	description: '一路走到现在的人生轨迹。',
 	robots: { index: false, follow: false }
 }
 

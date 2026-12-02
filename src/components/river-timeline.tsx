@@ -130,15 +130,17 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 		const compact = width < 640
 		const cardW = compact ? 150 : width < 1024 ? 184 : 216
 		const imageW = cardW - FRAME_PAD * 2
-		// 上下两岸各留一半高度，相框再高也不能超出可视区域
-		const maxImageH = Math.max(110, Math.floor(height / 2 - 80))
+		const amplitude = compact ? 18 : 22
+		const stem = compact ? 18 : 22
+		const midY = height * 0.5
+		// 每岸相框可用高度 = 半高 - 河流振幅 - 支架高度 - 卡片与支架间距(12)，再留 ~20px 给 hover 抬升与阴影，
+		// 否则竖版照片的相框会超出可视区域，上下边缘被裁掉
+		const availableFrameH = Math.max(120, Math.floor(height / 2 - amplitude - stem - 32))
+		const maxImageH = Math.max(64, availableFrameH - CAPTION_H - FRAME_PAD * 2)
 		const frameH = imageHeightForPhoto(DEFAULT_ASPECT, imageW, maxImageH) + CAPTION_H + FRAME_PAD * 2
 		const cardGap = compact ? 10 : 14
 		const groupGap = compact ? 44 : 64
 		const startX = Math.max(cardW + 30, compact ? 176 : 210)
-		const amplitude = compact ? 18 : 22
-		const stem = compact ? 18 : 22
-		const midY = height * 0.5
 
 		const riverY = (x: number) => midY + Math.sin((x / 620) * Math.PI * 2 + 0.7) * amplitude
 

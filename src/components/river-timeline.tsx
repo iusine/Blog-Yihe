@@ -1,0 +1,436 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { ImagePlus } from 'lucide-react'
+import { formatMeDate, ME_BIRTH_DATE, type MePhoto } from '@/lib/me-types'
+
+interface RiverTimelineProps {
+	photos: MePhoto[]
+	onUpload: () => void
+}
+
+const FRAME_PAD = 8
+const CAPTION_H = 28
+const BIRTH_X = 40
+
+type RiverGroup = {
+	year: string
+	items: MePhoto[]
+	side: 'top' | 'bottom'
+	left: number
+	width: number
+	center: number
+	centerRiverY: number
+	cardTop: number
+	shelfY: number
+	cardCenters: number[]
+}
+
+type RiverLayout = {
+	height: number
+	cardW: number
+	frameH: number
+	contentWidth: number
+	groups: RiverGroup[]
+	pathD: string
+	riverY: (x: number) => number
+	birthY: number
+	endX: number
+	endY: number
+	emptyCard: { left: number; top: number; shelfY: number; centerX: number } | null
+}
+
+export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
+	const viewportRef = useRef<HTMLDivElement>(null)
+	const trackRef = useRef<HTMLDivElement>(null)
+	const offsetRef = useRef(0)
+	const maxOffsetRef = useRef(0)
+	const draggingRef = useRef(false)
+	const hoverRef = useRef(false)
+	const pointerRef = useRef({ x: 0, offset: 0 })
+	const [size, setSize] = useState({ width: 0, height: 0 })
+
+	useEffect(() => {
+		const element = viewportRef.current
+		if (!element) return
+
+		const measure = () => {
+			const target = viewportRef.current
+			if (!target) return
+			setSize({ width: target.clientWidth, height: target.clientHeight })
+		}
+
+		measure()
+		const frame = requestAnimationFrame(measure)
+		const observer = new ResizeObserver(measure)
+		observer.observe(element)
+		window.addEventListener('resize', measure)
+
+		return () => {
+			cancelAnimationFrame(frame)
+			observer.disconnect()
+			window.removeEventListener('resize', measure)
+		}
+	}, [])
+
+	const layout = useMemo<RiverLayout | null>(() => {
+		const { width, height } = size
+		if (!width || !height) return null
+
+		const compact = width < 640
+		const cardW = compact ? 150 : width < 1024 ? 184 : 216
+		const imageH = Math.round((cardW - FRAME_PAD * 2) * 0.72)
+		const frameH = imageH + CAPTION_H + FRAME_PAD * 2
+		const cardGap = compact ? 10 : 14
+		const groupGap = compact ? 44 : 64
+		const startX = Math.max(cardW + 30, compact ? 176 : 210)
+		const amplitude = compact ? 24 : 34
+		const stem = compact ? 24 : 32
+		const midY = height * 0.52
+
+		const riverY = (x: number) => midY + Math.sin((x / 620) * Math.PI * 2 + 0.7) * amplitude
+
+		const byYear = new Map<string, MePhoto[]>()
+		for (const photo of photos) {
+			const year = photo.date.slice(0, 4)
+			const list = byYear.get(year) ?? []
+			list.push(photo)
+			byYear.set(year, list)
+		}
+
+		const yearEntries = [...byYear.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+		const groups: RiverGroup[] = []
+		let cursor = startX
+
+		yearEntries.forEach(([year, items], index) => {
+			const side: 'top' | 'bottom' = index % 2 === 0 ? 'top' : 'bottom'
+			const groupWidth = items.length * cardW + (items.length - 1) * cardGap
+			const cardCenters = items.map((_, itemIndex) => cursor + itemIndex * (cardW + cardGap) + cardW / 2)
+			const riverValues = cardCenters.map(riverY)
+			const shelfY = side === 'top' ? Math.min(...riverValues) - stem : Math.max(...riverValues) + stem
+			const cardTop = side === 'top' ? shelfY - 12 - frameH : shelfY + 12
+			const center = cursor + groupWidth / 2
+
+			groups.push({
+				year,
+				items,
+				side,
+				left: cursor,
+				width: groupWidth,
+				center,
+				centerRiverY: riverY(center),
+				cardTop,
+				shelfY,
+				cardCenters
+			})
+
+			cursor += groupWidth + groupGap
+		})
+
+		const emptyCard = yearEntries.length
+			? null
+			: (() => {
+					const centerX = startX + cardW / 2
+					const shelfY = riverY(centerX) - stem
+					return { left: startX, top: shelfY - 12 - frameH, shelfY, centerX }
+				})()
+
+		const contentWidth = Math.max(width, cursor - groupGap + 96)
+		const pathPoints: string[] = []
+		for (let x = 0; x <= contentWidth; x += 14) {
+			pathPoints.push(`${x === 0 ? 'M' : 'L'}${x},${riverY(x).toFixed(2)}`)
+		}
+
+		const endX = contentWidth - 40
+
+		return {
+			height,
+			cardW,
+			frameH,
+			contentWidth,
+			groups,
+			pathD: pathPoints.join(' '),
+			riverY,
+			birthY: riverY(BIRTH_X),
+			endX,
+			endY: riverY(endX),
+			emptyCard
+		}
+	}, [photos, size])
+
+	const maxOffset = layout ? Math.max(0, layout.contentWidth - size.width) : 0
+
+	const applyTransform = useCallback(() => {
+		if (trackRef.current) {
+			trackRef.current.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`
+		}
+	}, [])
+
+	useEffect(() => {
+		maxOffsetRef.current = maxOffset
+		offsetRef.current = Math.min(offsetRef.current, maxOffset)
+		applyTransform()
+	}, [maxOffset, applyTransform])
+
+	useEffect(() => {
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+		let frame = 0
+		let last = performance.now()
+		const readyAt = performance.now() + 2500
+
+		const tick = (now: number) => {
+			const delta = Math.min(now - last, 50)
+			last = now
+
+			if (!draggingRef.current && !hoverRef.current && now > readyAt && offsetRef.current < maxOffsetRef.current) {
+				offsetRef.current = Math.min(maxOffsetRef.current, offsetRef.current + (12 * delta) / 1000)
+				applyTransform()
+			}
+
+			frame = requestAnimationFrame(tick)
+		}
+
+		frame = requestAnimationFrame(tick)
+		return () => cancelAnimationFrame(frame)
+	}, [applyTransform])
+
+	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (event.pointerType === 'mouse' && event.button !== 0) return
+		draggingRef.current = true
+		pointerRef.current = { x: event.clientX, offset: offsetRef.current }
+		event.currentTarget.setPointerCapture(event.pointerId)
+	}
+
+	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (!draggingRef.current) return
+		const delta = event.clientX - pointerRef.current.x
+		offsetRef.current = Math.min(Math.max(pointerRef.current.offset - delta, 0), maxOffsetRef.current)
+		applyTransform()
+	}
+
+	const endDrag = () => {
+		draggingRef.current = false
+	}
+
+	const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+		if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+		offsetRef.current = Math.min(Math.max(offsetRef.current + event.deltaX, 0), maxOffsetRef.current)
+		applyTransform()
+	}
+
+	if (!layout) {
+		return (
+			<div
+				ref={viewportRef}
+				className='river-timeline relative h-[clamp(460px,62vh,640px)] w-full'
+				aria-hidden
+			/>
+		)
+	}
+
+	return (
+		<div
+			ref={viewportRef}
+			role='region'
+			aria-label='河流式时间线，同一年份的照片在同一岸，可拖动查看'
+			className='river-timeline relative h-[clamp(460px,62vh,640px)] w-full cursor-grab touch-pan-y overflow-hidden select-none active:cursor-grabbing'
+			onPointerDown={handlePointerDown}
+			onPointerMove={handlePointerMove}
+			onPointerUp={endDrag}
+			onPointerCancel={endDrag}
+			onLostPointerCapture={endDrag}
+			onPointerEnter={() => {
+				hoverRef.current = true
+			}}
+			onPointerLeave={() => {
+				hoverRef.current = false
+			}}
+			onWheel={handleWheel}>
+			<div ref={trackRef} className='absolute top-0 left-0 will-change-transform' style={{ width: layout.contentWidth, height: layout.height }}>
+				<svg
+					width={layout.contentWidth}
+					height={layout.height}
+					viewBox={`0 0 ${layout.contentWidth} ${layout.height}`}
+					className='absolute inset-0 overflow-visible'
+					aria-hidden>
+					<defs>
+						<linearGradient id='river-line' x1='0%' y1='0%' x2='100%' y2='0%'>
+							<stop offset='0%' stopColor='var(--river-1)' stopOpacity='0.35' />
+							<stop offset='45%' stopColor='var(--river-2)' stopOpacity='0.8' />
+							<stop offset='100%' stopColor='var(--river-3)' stopOpacity='0.5' />
+						</linearGradient>
+					</defs>
+
+					<path d={layout.pathD} fill='none' stroke='var(--river-glow)' strokeWidth='22' strokeLinecap='round' />
+					<path d={layout.pathD} fill='none' stroke='url(#river-line)' strokeWidth='1.5' strokeLinecap='round' />
+					<path
+						className='river-drift'
+						d={layout.pathD}
+						fill='none'
+						stroke='var(--river-2)'
+						strokeOpacity='0.35'
+						strokeWidth='3'
+						strokeLinecap='round'
+						strokeDasharray='2 20'
+					/>
+
+					{layout.groups.map(group => (
+						<g key={group.year}>
+							<line
+								x1={group.left}
+								y1={group.shelfY}
+								x2={group.left + group.width}
+								y2={group.shelfY}
+								stroke='var(--river-stem)'
+								strokeWidth='1'
+							/>
+							{group.cardCenters.map((x, index) => (
+								<g key={`${group.year}-${index}`}>
+									<line
+										x1={x}
+										y1={group.shelfY}
+										x2={x}
+										y2={layout.riverY(x)}
+										stroke='var(--river-stem)'
+										strokeWidth='1'
+										strokeDasharray='2 4'
+									/>
+									<circle cx={x} cy={group.shelfY} r='2' fill='var(--river-dot)' opacity='0.55' />
+									<circle cx={x} cy={layout.riverY(x)} r='2.4' fill='var(--river-dot)' opacity='0.85' />
+								</g>
+							))}
+						</g>
+					))}
+
+					{layout.emptyCard && (
+						<g>
+							<line
+								x1={layout.emptyCard.left}
+								y1={layout.emptyCard.shelfY}
+								x2={layout.emptyCard.left + layout.cardW}
+								y2={layout.emptyCard.shelfY}
+								stroke='var(--river-stem)'
+								strokeWidth='1'
+							/>
+							<line
+								x1={layout.emptyCard.centerX}
+								y1={layout.emptyCard.shelfY}
+								x2={layout.emptyCard.centerX}
+								y2={layout.riverY(layout.emptyCard.centerX)}
+								stroke='var(--river-stem)'
+								strokeWidth='1'
+								strokeDasharray='2 4'
+							/>
+							<circle cx={layout.emptyCard.centerX} cy={layout.riverY(layout.emptyCard.centerX)} r='2.4' fill='var(--river-dot)' opacity='0.85' />
+						</g>
+					)}
+				</svg>
+
+				<div className='absolute z-10' style={{ left: 16, top: layout.birthY - 132, width: 108 }}>
+					<div className='rounded-2xl border border-white/15 bg-card px-3 py-2 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.8)] backdrop-blur-xl'>
+						<p className='text-[9px] tracking-[0.2em] text-secondary uppercase'>Birth</p>
+						<p className='font-averia mt-0.5 text-base text-primary'>{formatMeDate(ME_BIRTH_DATE)}</p>
+					</div>
+				</div>
+				<div
+					className='absolute w-px border-l border-dashed'
+					style={{ left: BIRTH_X, top: layout.birthY - 80, height: 68, borderColor: 'var(--river-stem)' }}
+				/>
+				<span
+					className='absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full'
+					style={{ left: BIRTH_X, top: layout.birthY, background: 'var(--river-dot)', boxShadow: '0 0 18px var(--river-dot)' }}
+				/>
+
+				{layout.groups.map(group => (
+					<div key={group.year}>
+						<div
+							className='absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/15 bg-card px-3 py-1 text-[10px] tracking-[0.12em] text-secondary backdrop-blur-xl'
+							style={{ left: group.center, top: group.centerRiverY }}>
+							{group.year}
+						</div>
+
+						{group.items.map((photo, index) => {
+							const left = group.left + index * (layout.cardW + (size.width < 640 ? 10 : 14))
+							return (
+								<div key={photo.id} className='absolute' style={{ left, top: group.cardTop, width: layout.cardW }}>
+									<div
+										className='group/card rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-brand/40'
+										style={{ background: 'var(--me-frame-bg)' }}>
+										<div className='relative overflow-hidden rounded-xl' style={{ height: layout.frameH - CAPTION_H - FRAME_PAD * 2 }}>
+											{/* eslint-disable-next-line @next/next/no-img-element */}
+											<img
+												src={photo.src}
+												alt={photo.title || '时间线照片'}
+												className='h-full w-full object-cover transition duration-500 group-hover/card:scale-[1.03]'
+												draggable={false}
+											/>
+											<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
+										</div>
+										<div className='flex h-7 items-center justify-between gap-2 px-1.5'>
+											<span className='font-mono text-[9px] tracking-[0.08em] text-secondary'>{formatMeDate(photo.date)}</span>
+											{photo.title ? <span className='truncate text-[11px] text-primary/80'>{photo.title}</span> : null}
+										</div>
+									</div>
+								</div>
+							)
+						})}
+					</div>
+				))}
+
+				{layout.emptyCard && (
+					<button
+						type='button'
+						onPointerDown={event => event.stopPropagation()}
+						onClick={onUpload}
+						className='absolute flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-card text-secondary backdrop-blur-xl transition hover:border-brand/50 hover:text-primary'
+						style={{ left: layout.emptyCard.left, top: layout.emptyCard.top, width: layout.cardW, height: layout.frameH }}>
+						<ImagePlus className='h-6 w-6' />
+						<span className='text-sm'>上传第一张照片</span>
+						<span className='text-[10px] text-secondary'>同一年份会自动连在一起</span>
+					</button>
+				)}
+
+				<span
+					className='absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full'
+					style={{ left: layout.endX, top: layout.endY, background: 'var(--river-dot)', boxShadow: '0 0 14px var(--river-dot)' }}
+				/>
+				<span
+					className='absolute -translate-x-1/2 text-[10px] tracking-[0.2em] text-secondary'
+					style={{ left: layout.endX, top: layout.endY + 14 }}>
+					现在
+				</span>
+			</div>
+
+			<style>{`
+				.river-timeline {
+					--river-1: #7dd3fc;
+					--river-2: #a5f3fc;
+					--river-3: #c084fc;
+					--river-glow: rgba(125, 211, 252, 0.08);
+					--river-stem: rgba(255, 255, 255, 0.3);
+					--river-dot: #7dd3fc;
+					--me-frame-bg: rgba(255, 255, 255, 0.08);
+				}
+				html[data-theme='light'] .river-timeline {
+					--river-1: #0ea5e9;
+					--river-2: #0891b2;
+					--river-3: #7c3aed;
+					--river-glow: rgba(14, 165, 233, 0.1);
+					--river-stem: rgba(15, 23, 42, 0.38);
+					--river-dot: #0ea5e9;
+					--me-frame-bg: rgba(255, 255, 255, 0.42);
+				}
+				@keyframes river-drift {
+					to { stroke-dashoffset: -198; }
+				}
+				.river-drift {
+					animation: river-drift 9s linear infinite;
+				}
+				@media (prefers-reduced-motion: reduce) {
+					.river-drift { animation: none; }
+				}
+			`}</style>
+		</div>
+	)
+}

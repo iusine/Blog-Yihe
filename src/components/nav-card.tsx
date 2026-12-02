@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { useSize } from '@/hooks/use-size'
 import { useConfigStore } from '@/app/(home)/stores/config-store'
 import { HomeDraggableLayer } from '@/app/(home)/home-draggable-layer'
+import { useAuthStore } from '@/hooks/use-auth'
 import { Compass } from 'lucide-react'
 
 const list = [
@@ -62,6 +63,7 @@ const extraSize = 8
 
 export default function NavCard() {
     const pathname = usePathname()
+    const isAuth = useAuthStore(state => state.isAuth)
     const { maxSM, init } = useSize()
     const [hoveredIndex, setHoveredIndex] = useState<number>(0)
     const { siteContent, cardStyles } = useConfigStore()
@@ -100,6 +102,23 @@ export default function NavCard() {
         }
     }, [hoveredIndex, activeIndex, form])
 
+    const avatar = (
+        <>
+            {/* 用 256×256 的站内副本（92KB）；图床里的原图是 16MB，误走优化器会拖慢首屏 */}
+            <Image
+                src='/images/avatar.png'
+                alt='avatar'
+                width={40}
+                height={40}
+                priority
+                style={{ boxShadow: ' 0 12px 20px -5px #E2D9CE' }}
+                className='rounded-full'
+            />
+            {form === 'full' && <span className='font-averia mt-1 text-2xl leading-none font-medium max-sm:hidden'>{siteContent.meta.title}</span>}
+            {form === 'full' && <span className='text-brand mt-2 text-xs font-medium max-sm:hidden'></span>}
+        </>
+    )
+
     return (
         <HomeDraggableLayer cardKey='navCard' left={position.left} top={position.top} offsetX={pos.offsetX} offsetY={pos.offsetY} width={styles.width} height={styles.height}>
             <Card
@@ -126,20 +145,19 @@ export default function NavCard() {
                     </>
                 )}
 
-                <Link className='flex items-center gap-3' href='/'>
-                    {/* 用 256×256 的站内副本（92KB）；图床里的原图是 16MB，误走优化器会拖慢首屏 */}
-                    <Image
-                        src='/images/avatar.png'
-                        alt='avatar'
-                        width={40}
-                        height={40}
-                        priority
-                        style={{ boxShadow: ' 0 12px 20px -5px #E2D9CE' }}
-                        className='rounded-full'
-                    />
-                    {form === 'full' && <span className='font-averia mt-1 text-2xl leading-none font-medium max-sm:hidden'>{siteContent.meta.title}</span>}
-                    {form === 'full' && <span className='text-brand mt-2 text-xs font-medium max-sm:hidden'></span>}
-                </Link>
+                {pathname === '/' ? (
+                    isAuth ? (
+                        <Link className='flex items-center gap-3' href='/me'>
+                            {avatar}
+                        </Link>
+                    ) : (
+                        <div className='flex cursor-default items-center gap-3'>{avatar}</div>
+                    )
+                ) : (
+                    <Link className='flex items-center gap-3' href='/'>
+                        {avatar}
+                    </Link>
+                )}
 
                 {form !== 'mini' && (
                     <>

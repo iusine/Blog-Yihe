@@ -6,7 +6,6 @@ import clsx from 'clsx'
 import { toast } from 'sonner'
 import { DialogModal } from '@/components/dialog-modal'
 import { useAuthStore } from '@/hooks/use-auth'
-import { compressImageFile } from '@/lib/image-compress'
 import { ME_BIRTH_DATE, todayLocal, type MePhoto } from '@/lib/me-types'
 import { pushMePhoto } from './services/push-me-photo'
 
@@ -102,37 +101,18 @@ export function UploadDialog({ open, onClose, onUploaded }: UploadDialogProps) {
 		setError('')
 
 		try {
-			const compressed = await compressImageFile(file, 2 * 1024 * 1024)
-			const form = new FormData()
-			form.append('file', compressed.file)
-			form.append('date', date)
-			form.append('title', title.trim())
-
-			const response = await fetch('/api/me/photos', { method: 'POST', body: form })
-			const data = await response.json().catch(() => ({}))
-
-			// 部署环境只读：和「我的足迹」一样，改走 GitHub 提交（需要先完成身份认证）
-			if (!response.ok && (response.status === 503 || data.code === 'READONLY')) {
-				if (!useAuthStore.getState().isAuth) {
-					throw new Error('当前服务器不可写，请先回到首页完成身份认证，再上传照片')
-				}
-
-				toast.info('当前服务器不可写，改为直接提交到 GitHub…')
-				const photo = await pushMePhoto({
-					file: compressed.file,
-					date,
-					title: title.trim(),
-					mime: compressed.file.type || file.type
-				})
-				onUploaded(photo)
-				onClose()
-				return
+			if (!useAuthStore.getState().isAuth) {
+				throw new Error('请先回到首页完成身份认证，再上传照片')
 			}
 
-			if (!response.ok) throw new Error(data.error || '上传失败')
-
-			onUploaded(data.photo as MePhoto)
-			toast.success('照片已加入时间线')
+			// 和「我的足迹」一致：站内副本压到 1MB 内 + 图床副本（超过 5MB 压到 5MB 内）
+			const photo = await pushMePhoto({
+				file,
+				date,
+				title: title.trim(),
+				mime: file.type
+			})
+			onUploaded(photo)
 			onClose()
 		} catch (err) {
 			const message = err instanceof Error ? err.message : '上传失败'
@@ -179,7 +159,7 @@ export function UploadDialog({ open, onClose, onUploaded }: UploadDialogProps) {
 					)}>
 					{preview ? (
 						// eslint-disable-next-line @next/next/no-img-element
-						<img src={preview} alt='照片预览' className='h-full w-full object-cover' />
+						<img src={preview} alt='照片预览' className='h-full w-full object-contain' />
 					) : (
 						<span className='flex flex-col items-center gap-2 text-secondary'>
 							<ImagePlus className='h-6 w-6' />

@@ -6,7 +6,7 @@ export interface MePhoto {
 	date: string
 	title: string
 	caption?: string
-	/** /api/me/uploads/xxx.jpg */
+	/** 图床地址，或站内副本 /me/uploads/xxx.jpg */
 	src: string
 	mime: string
 	createdAt: string

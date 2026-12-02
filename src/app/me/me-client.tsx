@@ -2,18 +2,42 @@
 
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { RiverTimeline } from '@/components/river-timeline'
-import type { MePhoto } from '@/lib/me-types'
+import { useAuthStore } from '@/hooks/use-auth'
+import { sortMePhotos, type MePhoto } from '@/lib/me-types'
 import { UploadDialog } from './upload-dialog'
+import { PhotoDialog } from './photo-dialog'
+import { deleteMePhoto, updateMePhoto, type MePhotoPatch } from './services/push-me-photo'
 
 export function MeClient({ initialPhotos }: { initialPhotos: MePhoto[] }) {
+	const isAuth = useAuthStore(state => state.isAuth)
 	const [photos, setPhotos] = useState(initialPhotos)
 	const [uploadOpen, setUploadOpen] = useState(false)
+	const [activePhoto, setActivePhoto] = useState<MePhoto | null>(null)
+
+	function requireAuth(action: () => void) {
+		if (isAuth) {
+			action()
+			return
+		}
+		toast.info('请先回到首页完成身份认证')
+	}
 
 	function handleUploaded(photo: MePhoto) {
-		setPhotos(previous =>
-			[...previous, photo].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
-		)
+		setPhotos(previous => sortMePhotos([...previous, photo]))
+	}
+
+	async function handleSave(photo: MePhoto, patch: MePhotoPatch) {
+		const updated = await updateMePhoto({ photo, patch })
+		setPhotos(previous => sortMePhotos(previous.map(item => (item.id === updated.id ? updated : item))))
+		setActivePhoto(updated)
+	}
+
+	async function handleDelete(photo: MePhoto) {
+		await deleteMePhoto(photo)
+		setPhotos(previous => previous.filter(item => item.id !== photo.id))
+		setActivePhoto(null)
 	}
 
 	return (
@@ -23,14 +47,21 @@ export function MeClient({ initialPhotos }: { initialPhotos: MePhoto[] }) {
 					<div>
 						<h1 className='font-averia text-linear text-lg font-normal tracking-[0.16em] md:text-2xl'>我的人生轨迹</h1>
 					</div>
-					<button type='button' onClick={() => setUploadOpen(true)} className='brand-btn justify-center max-sm:w-full'>
+					<button
+						type='button'
+						onClick={() => requireAuth(() => setUploadOpen(true))}
+						className='brand-btn justify-center max-sm:w-full'>
 						<Plus className='h-4 w-4' />
 						上传照片
 					</button>
 				</header>
 
 				<section className='mt-5 md:mt-7'>
-					<RiverTimeline photos={photos} onUpload={() => setUploadOpen(true)} />
+					<RiverTimeline
+						photos={photos}
+						onUpload={() => requireAuth(() => setUploadOpen(true))}
+						onOpenPhoto={setActivePhoto}
+					/>
 
 					<div className='mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px] text-secondary'>
 						<span>2003.7.3 · 出生</span>
@@ -43,6 +74,17 @@ export function MeClient({ initialPhotos }: { initialPhotos: MePhoto[] }) {
 			</div>
 
 			<UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onUploaded={handleUploaded} />
+
+			{activePhoto ? (
+				<PhotoDialog
+					key={activePhoto.id}
+					photo={activePhoto}
+					canEdit={isAuth}
+					onClose={() => setActivePhoto(null)}
+					onSave={patch => handleSave(activePhoto, patch)}
+					onDelete={() => handleDelete(activePhoto)}
+				/>
+			) : null}
 		</main>
 	)
 }

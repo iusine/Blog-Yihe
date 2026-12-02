@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import { ImagePlus } from 'lucide-react'
+import PicbedImage from '@/components/picbed-image'
 import { formatMeDate, ME_BIRTH_DATE, type MePhoto } from '@/lib/me-types'
 
 interface RiverTimelineProps {
 	photos: MePhoto[]
 	onUpload: () => void
+	onOpenPhoto: (photo: MePhoto) => void
 }
 
 const FRAME_PAD = 8
@@ -40,12 +42,14 @@ type RiverLayout = {
 	emptyCard: { left: number; top: number; shelfY: number; centerX: number } | null
 }
 
-export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
+export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelineProps) {
 	const viewportRef = useRef<HTMLDivElement>(null)
 	const trackRef = useRef<HTMLDivElement>(null)
 	const offsetRef = useRef(0)
 	const maxOffsetRef = useRef(0)
 	const draggingRef = useRef(false)
+	/** 拖动超过几个像素就当作拖拽，不再触发照片点击 */
+	const movedRef = useRef(false)
 	const hoverRef = useRef(false)
 	const pointerRef = useRef({ x: 0, offset: 0 })
 	const [size, setSize] = useState({ width: 0, height: 0 })
@@ -198,6 +202,7 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
 		if (event.pointerType === 'mouse' && event.button !== 0) return
 		draggingRef.current = true
+		movedRef.current = false
 		pointerRef.current = { x: event.clientX, offset: offsetRef.current }
 		event.currentTarget.setPointerCapture(event.pointerId)
 	}
@@ -205,6 +210,7 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
 		if (!draggingRef.current) return
 		const delta = event.clientX - pointerRef.current.x
+		if (Math.abs(delta) > 4) movedRef.current = true
 		offsetRef.current = Math.min(Math.max(pointerRef.current.offset - delta, 0), maxOffsetRef.current)
 		applyTransform()
 	}
@@ -353,16 +359,26 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 						{group.items.map((photo, index) => {
 							const left = group.left + index * (layout.cardW + (size.width < 640 ? 10 : 14))
 							return (
-								<div key={photo.id} className='absolute' style={{ left, top: group.cardTop, width: layout.cardW }}>
+								<button
+									key={photo.id}
+									type='button'
+									onClick={() => {
+										if (movedRef.current) return
+										onOpenPhoto(photo)
+									}}
+									aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
+									className='absolute cursor-pointer text-left'
+									style={{ left, top: group.cardTop, width: layout.cardW }}>
 									<div
 										className='group/card rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-brand/40'
 										style={{ background: 'var(--me-frame-bg)' }}>
-										<div className='relative overflow-hidden rounded-xl' style={{ height: layout.frameH - CAPTION_H - FRAME_PAD * 2 }}>
-											{/* eslint-disable-next-line @next/next/no-img-element */}
-											<img
+										<div
+											className='relative overflow-hidden rounded-xl'
+											style={{ height: layout.frameH - CAPTION_H - FRAME_PAD * 2, background: 'var(--me-photo-bg)' }}>
+											<PicbedImage
 												src={photo.src}
 												alt={photo.title || '时间线照片'}
-												className='h-full w-full object-cover transition duration-500 group-hover/card:scale-[1.03]'
+												className='h-full w-full object-contain transition duration-500 group-hover/card:scale-[1.03]'
 												draggable={false}
 											/>
 											<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
@@ -372,7 +388,7 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 											{photo.title ? <span className='truncate text-[11px] text-primary/80'>{photo.title}</span> : null}
 										</div>
 									</div>
-								</div>
+								</button>
 							)
 						})}
 					</div>
@@ -411,6 +427,7 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 					--river-stem: rgba(255, 255, 255, 0.3);
 					--river-dot: #7dd3fc;
 					--me-frame-bg: rgba(255, 255, 255, 0.08);
+					--me-photo-bg: rgba(0, 0, 0, 0.26);
 				}
 				html[data-theme='light'] .river-timeline {
 					--river-1: #0ea5e9;
@@ -420,6 +437,7 @@ export function RiverTimeline({ photos, onUpload }: RiverTimelineProps) {
 					--river-stem: rgba(15, 23, 42, 0.38);
 					--river-dot: #0ea5e9;
 					--me-frame-bg: rgba(255, 255, 255, 0.42);
+					--me-photo-bg: rgba(15, 23, 42, 0.06);
 				}
 				@keyframes river-drift {
 					to { stroke-dashoffset: -198; }

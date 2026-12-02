@@ -45,3 +45,6 @@ next-env.d.ts
 # vscode
 .history/
 .idea/
+
+# trae
+.trae/

@@ -15,7 +15,7 @@
     "colorArticle": "rgba(255, 255, 255, 0.05)"
   },
   "music": {
-    "api": "/api/music",
+    "api": "/music/playlist.json",
     "server": "netease",
     "type": "playlist",
     "id": "645442296"

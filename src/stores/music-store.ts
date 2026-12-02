@@ -1,7 +1,7 @@
 /* 全局音乐状态：首页迷你播放器和 /music 页共用同一份 audio，切换路由不断播。 */
 import { create } from 'zustand'
 import { toast } from 'sonner'
-import { fetchMetingPlaylist, parseLrc, type LyricLine, type MetingSong, type MusicConfig } from '@/lib/meting'
+import { fetchMetingPlaylist, parseLrc, resolveMusicConfig, type LyricLine, type MetingSong, type MusicConfig } from '@/lib/meting'
 
 export type PlayMode = 'loop' | 'single' | 'random'
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -19,7 +19,7 @@ interface MusicStore {
 	muted: boolean
 	lyrics: LyricLine[]
 	mode: PlayMode
-	load: (config: MusicConfig, force?: boolean) => void
+	load: (config: MusicConfig, force?: boolean, autoPlay?: boolean) => void
 	toggle: () => void
 	playIndex: (index: number) => void
 	next: () => void
@@ -33,6 +33,7 @@ interface MusicStore {
 let audio: HTMLAudioElement | null = null
 let lyricAbort: AbortController | null = null
 let playlistAbort: AbortController | null = null
+let loadSeq = 0
 
 function pickRandomIndex(length: number, current: number) {
 	if (length <= 1) return current
@@ -130,30 +131,40 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
 	lyrics: [],
 	mode: 'loop',
 
-	load: (config, force = false) => {
+	load: (config, force = false, autoPlay = false) => {
 		const state = get()
-		const sourceKey = `${config.api}|${config.server}|${config.type}|${config.id}`
+		if (state.status === 'loading' && !force) return
 
-		if (state.status === 'loading') return
-		if (!force && state.status === 'ready' && state.sourceKey === sourceKey) return
+		const seq = ++loadSeq
 
-		playlistAbort?.abort()
-		const controller = new AbortController()
-		playlistAbort = controller
+		void (async () => {
+			// 登录网易云后，默认静态歌单会切到「我喜欢的音乐」
+			const effective = await resolveMusicConfig(config)
+			if (seq !== loadSeq) return
 
-		set({ status: 'loading', error: '', sourceKey })
+			const sourceKey = `${effective.api}|${effective.server}|${effective.type}|${effective.id}`
+			const current = get()
 
-		fetchMetingPlaylist(config, controller.signal)
-			.then(list => {
-				if (controller.signal.aborted) return
+			if (!force && current.status === 'ready' && current.sourceKey === sourceKey) return
+
+			playlistAbort?.abort()
+			const controller = new AbortController()
+			playlistAbort = controller
+
+			set({ status: 'loading', error: '', sourceKey })
+
+			try {
+				const list = await fetchMetingPlaylist(effective, controller.signal)
+				if (controller.signal.aborted || seq !== loadSeq) return
 				if (list.length === 0) throw new Error('歌单里还没有可播放的歌曲')
 				set({ songs: list, index: 0, isPlaying: false, status: 'ready' })
 				prepareTrack(0)
-			})
-			.catch(error => {
-				if (controller.signal.aborted) return
+				if (autoPlay) playAudio()
+			} catch (error) {
+				if (controller.signal.aborted || seq !== loadSeq) return
 				set({ status: 'error', error: error instanceof Error ? error.message : '歌单加载失败' })
-			})
+			}
+		})()
 	},
 
 	toggle: () => {

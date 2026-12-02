@@ -1,13 +1,31 @@
-/* 音乐页：数据走 Meting 网易云接口，版式参考 boke.hiromu.top/music。
- * 播放状态来自全局音乐 store，从首页点封面进来会无缝续播。 */
+/* 音乐页：参考网易云播放页 —— 左侧黑胶唱片 + 右侧歌词，底部播放条，
+ * 右侧红色箭头展开歌曲列表。 */
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ListMusic, Music2, Pause, Play, Repeat, Repeat1, RotateCcw, ScrollText, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
+import {
+	ChevronLeft,
+	ChevronRight,
+	Music2,
+	Pause,
+	Play,
+	Repeat,
+	Repeat1,
+	RotateCcw,
+	Search,
+	Shuffle,
+	SkipBack,
+	SkipForward,
+	Volume1,
+	Volume2,
+	VolumeX,
+	X
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useConfigStore } from '@/app/(home)/stores/config-store'
 import { useMusicStore } from '@/stores/music-store'
-import { DEFAULT_MUSIC_CONFIG, formatTime } from '@/lib/meting'
+import { DEFAULT_MUSIC_CONFIG, formatTime, songCoverUrl, type MetingSong } from '@/lib/meting'
+import NeteaseOwner from './netease-owner'
 
 const MODE_META = {
 	loop: { icon: Repeat, label: '列表循环' },
@@ -15,7 +33,14 @@ const MODE_META = {
 	random: { icon: Shuffle, label: '随机播放' }
 }
 
-const CARD = 'rounded-3xl border border-white/15 bg-white/[0.06] shadow-[0_24px_70px_-34px_rgba(0,0,0,0.65)] backdrop-blur-xl'
+function handleCoverError(event: SyntheticEvent<HTMLImageElement>, song: MetingSong) {
+	const image = event.currentTarget
+	if (!image.src.includes('/api/music/cover')) {
+		image.src = songCoverUrl(song)
+		return
+	}
+	image.style.display = 'none'
+}
 
 export default function MusicClient() {
 	const { siteContent } = useConfigStore()
@@ -34,253 +59,279 @@ export default function MusicClient() {
 	const lyrics = useMusicStore(state => state.lyrics)
 
 	const song = songs[index]
+	const coverSrc = song ? songCoverUrl(song) : ''
 	const activeLyricIndex = useMemo(() => {
 		for (let i = lyrics.length - 1; i >= 0; i--) {
 			if (currentTime >= lyrics[i].time) return i
 		}
 		return -1
 	}, [lyrics, currentTime])
-	const activeLyric = lyrics[activeLyricIndex]?.text ?? ''
 	const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
-	const [tab, setTab] = useState<'lyrics' | 'playlist'>('lyrics')
+	const [listOpen, setListOpen] = useState(false)
+	const [search, setSearch] = useState('')
 	const lyricBoxRef = useRef<HTMLDivElement>(null)
 	const activeLineRef = useRef<HTMLDivElement>(null)
+
+	const filteredSongs = useMemo(() => {
+		const keyword = search.trim().toLowerCase()
+		return songs
+			.map((item, itemIndex) => ({ item, itemIndex }))
+			.filter(({ item }) => !keyword || `${item.name} ${item.artist} ${item.album ?? ''} ${item.alias ?? ''}`.toLowerCase().includes(keyword))
+	}, [songs, search])
+
+	// 副歌标记：找重复次数最多的连续两句歌词，把每次出现的位置标在进度条上
+	const chorusMarkers = useMemo(() => {
+		if (lyrics.length < 4) return []
+
+		const lines = lyrics.map(line => ({
+			time: line.time,
+			key: line.text.replace(/[\s。！？!?、,，.…～~]/g, '')
+		}))
+		const blocks = new Map<string, { count: number; times: number[]; length: number }>()
+
+		for (let i = 0; i < lines.length - 1; i++) {
+			if (lines[i].key === lines[i + 1].key) continue
+			const key = `${lines[i].key}|${lines[i + 1].key}`
+			if (lines[i].key.length + lines[i + 1].key.length < 6) continue
+			const block = blocks.get(key) ?? { count: 0, times: [], length: lines[i].key.length + lines[i + 1].key.length }
+			block.count += 1
+			block.times.push(lines[i].time)
+			blocks.set(key, block)
+		}
+
+		const best = [...blocks.values()].sort((a, b) => b.count - a.count || b.length - a.length)[0]
+		if (!best || best.count < 2) return []
+
+		// 相邻重复段合并成一个标记，最多保留 6 个，避免进度条上全是点
+		const merged: number[] = []
+		for (const time of [...best.times].sort((a, b) => a - b)) {
+			if (merged.length === 0 || time - merged[merged.length - 1] > 12) merged.push(time)
+		}
+		return merged.slice(0, 6)
+	}, [lyrics])
 
 	useEffect(() => {
 		useMusicStore.getState().load(config)
 	}, [config])
 
 	useEffect(() => {
-		if (tab !== 'lyrics') return
 		const box = lyricBoxRef.current
 		const line = activeLineRef.current
 		if (!box || !line) return
 		box.scrollTo({ top: Math.max(0, line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2), behavior: 'smooth' })
-	}, [activeLyricIndex, tab, lyrics])
+	}, [activeLyricIndex, lyrics])
 
 	const ModeIcon = MODE_META[mode].icon
 	const VolumeIcon = muted || volume === 0 ? VolumeX : volume > 0.5 ? Volume2 : Volume1
 
 	if (status !== 'ready') {
 		return (
-			<div className='mx-auto w-full max-w-4xl px-4 pt-28 pb-16'>
-				<div className={cn(CARD, 'p-4 md:p-6')}>
-					<div className='flex h-40 flex-col items-center justify-center gap-3 md:h-64'>
-						{status === 'loading' || status === 'idle' ? (
-							<>
-								<Music2 className='text-brand h-8 w-8 animate-pulse' />
-								<div className='text-secondary text-sm font-medium md:text-base'>连接音乐云端中...</div>
-							</>
-						) : (
-							<>
-								<div className='text-secondary text-sm font-medium md:text-base'>音乐加载失败：{error}</div>
-								<button type='button' onClick={() => useMusicStore.getState().load(config, true)} className='brand-btn text-xs'>
-									<RotateCcw className='h-4 w-4' />
-									重新加载
-								</button>
-							</>
-						)}
+			<div className='relative flex min-h-[100svh] flex-col items-center justify-center gap-4 bg-[#0b0b09] px-6 pb-24 [--color-white:#fff]'>
+				{status === 'loading' || status === 'idle' ? (
+					<>
+						<Music2 className='h-9 w-9 animate-pulse text-white/60' />
+						<p className='text-sm text-white/50'>加载音乐中...</p>
+					</>
+				) : (
+					<div className='w-full max-w-md rounded-2xl border border-white/10 bg-black/40 p-6 text-center backdrop-blur-xl'>
+						<p className='text-sm text-white/70'>音乐加载失败：{error}</p>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().load(config, true)}
+							className='mx-auto mt-4 flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-black transition-transform hover:scale-105'>
+							<RotateCcw className='h-3.5 w-3.5' />
+							重新加载
+						</button>
+						<div className='mt-6 text-left'>
+							<NeteaseOwner config={config} />
+						</div>
 					</div>
-				</div>
+				)}
 			</div>
 		)
 	}
 
 	return (
-		<div className='mx-auto w-full max-w-4xl px-4 pt-28 pb-16'>
-			{/* 封面模糊光晕背景 */}
-			<div className='pointer-events-none fixed inset-0 -z-10 overflow-hidden'>
-				<div
-					className='bg-brand/20 absolute top-0 left-1/2 h-[600px] w-[600px] -translate-x-1/2 rounded-full opacity-30 blur-[120px]'
-					style={song?.pic ? { backgroundImage: `url(${song.pic})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
-				/>
+		<div className='relative min-h-[100svh] pb-32 text-white [--color-white:#fff]'>
+			{/* 用当前封面做一层模糊背景，配色跟随歌曲 */}
+			<div className='pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#11110d]'>
+				{coverSrc && (
+					<div
+						className='absolute inset-0 scale-150 bg-cover bg-center opacity-60 blur-3xl'
+						style={{ backgroundImage: `url("${coverSrc}")` }}
+					/>
+				)}
+				<div className='absolute inset-0 bg-gradient-to-b from-[#0b0b09]/20 via-[#0b0b09]/30 to-[#0b0b09]/60' />
+				<div className='absolute inset-0 bg-gradient-to-r from-[#0b0b09]/55 via-transparent to-[#0b0b09]/15' />
 			</div>
 
-			{/* 播放器 */}
-			<section className={cn(CARD, 'mb-4 p-4 md:mb-6 md:p-6')}>
-				<div className='flex flex-col items-center gap-4 sm:flex-row md:gap-8'>
-					<div className='relative shrink-0'>
-						<div className='from-bg relative flex h-36 w-36 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br to-[#16233a] shadow-2xl md:h-48 md:w-48'>
-							<div className='absolute inset-3 rounded-full border border-white/5' />
-							<div className='absolute inset-6 rounded-full border border-white/5' />
-							<div className='absolute inset-9 rounded-full border border-white/5' />
-							<div className='absolute inset-12 rounded-full border border-white/5' />
+			<div className='relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 pt-24 pb-10 md:flex-row md:items-center md:gap-10 md:px-8 lg:gap-14 lg:pt-28'>
+				{/* 黑胶唱片 */}
+				<div className='relative mx-auto w-full max-w-[230px] shrink-0 sm:max-w-[270px] md:w-[32%] md:max-w-[290px] lg:w-[34%] lg:max-w-[320px]'>
+					<div className='relative aspect-square'>
+						<div className='absolute inset-0 rounded-full bg-[radial-gradient(circle_at_50%_45%,#3a3a38_0%,#161614_45%,#050505_100%)] shadow-[0_40px_80px_-30px_rgba(0,0,0,0.9)]'>
+							<div className='absolute inset-[3%] rounded-full border border-white/5' />
+							<div className='absolute inset-[9%] rounded-full border border-white/[0.04]' />
+							<div className='absolute inset-[15%] rounded-full border border-white/[0.03]' />
+							<div className='absolute inset-[21%] rounded-full border border-white/[0.03]' />
+
 							<div
-								className='relative h-[72px] w-[72px] overflow-hidden rounded-full bg-white/10 shadow-inner md:h-24 md:w-24'
-								style={{ animation: isPlaying ? 'vinyl-spin 8s linear infinite' : 'none' }}>
-								<Music2 className='text-brand absolute inset-0 m-auto h-6 w-6' />
-								{song?.pic && (
+								className='absolute inset-[27%] overflow-hidden rounded-full bg-[#1c1c1a] shadow-inner'
+								style={{ animation: isPlaying ? 'vinyl-spin 16s linear infinite' : 'none' }}>
+								<Music2 className='absolute inset-0 m-auto h-8 w-8 text-white/30' />
+								{coverSrc && (
 									<img
-										src={song.pic}
+										src={coverSrc}
 										alt=''
 										className='absolute inset-0 h-full w-full object-cover'
 										onError={event => {
-											event.currentTarget.style.display = 'none'
+											if (song) handleCoverError(event, song)
 										}}
 									/>
 								)}
 							</div>
-							<div className='absolute top-1/2 left-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/80 shadow' />
-						</div>
-						{isPlaying && <div className='bg-brand/10 absolute inset-0 -z-10 animate-pulse rounded-full blur-xl' />}
-					</div>
 
-					<div className='w-full min-w-0 flex-1 text-center sm:text-left'>
-						<h1 className='text-primary truncate text-xl font-black md:text-2xl'>{song?.name ?? '未选择歌曲'}</h1>
-						<p className='text-secondary mt-1 truncate text-xs font-medium md:text-sm'>{song?.artist ?? ''}</p>
-
-						<div className='mt-4 mb-3 flex items-center gap-2 md:gap-3'>
-							<span className='text-secondary w-10 text-right text-[10px] font-bold tabular-nums md:text-xs'>{formatTime(currentTime)}</span>
-							<div className='relative flex-1'>
-								<div className='h-1.5 overflow-hidden rounded-full bg-white/15'>
-									<div className='bg-linear h-full rounded-full transition-all' style={{ width: `${progress}%` }} />
-								</div>
-								<input
-									type='range'
-									min={0}
-									max={100}
-									step={0.1}
-									value={progress}
-									onChange={event => useMusicStore.getState().seek(Number(event.target.value))}
-									title='播放进度'
-									aria-label='播放进度'
-									className='absolute inset-0 h-full w-full cursor-pointer opacity-0'
-								/>
-							</div>
-							<span className='text-secondary w-10 text-left text-[10px] font-bold tabular-nums md:text-xs'>{formatTime(duration)}</span>
 						</div>
 
-						<div className='flex items-center justify-center gap-1.5 sm:justify-start md:gap-2'>
-							<button
-								type='button'
-								onClick={() => useMusicStore.getState().cycleMode()}
-								title={MODE_META[mode].label}
-								aria-label={MODE_META[mode].label}
-								className='text-secondary hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white/10 md:h-9 md:w-9'>
-								<ModeIcon className='h-4 w-4' />
-							</button>
-							<button
-								type='button'
-								onClick={() => useMusicStore.getState().prev()}
-								title='上一首'
-								aria-label='上一首'
-								className='text-primary hover:text-brand flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/10 md:h-10 md:w-10'>
-								<SkipBack className='h-5 w-5' />
-							</button>
-							<button
-								type='button'
-								onClick={() => useMusicStore.getState().toggle()}
-								title={isPlaying ? '暂停' : '播放'}
-								aria-label={isPlaying ? '暂停' : '播放'}
-								className='bg-linear shadow-brand/30 flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-all hover:scale-105 hover:opacity-90 md:h-14 md:w-14'>
-								{isPlaying ? <Pause className='h-5 w-5 md:h-6 md:w-6' /> : <Play className='ml-0.5 h-5 w-5 md:h-6 md:w-6' />}
-							</button>
-							<button
-								type='button'
-								onClick={() => useMusicStore.getState().next()}
-								title='下一首'
-								aria-label='下一首'
-								className='text-primary hover:text-brand flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/10 md:h-10 md:w-10'>
-								<SkipForward className='h-5 w-5' />
-							</button>
-							<div className='ml-1 flex items-center gap-1 md:ml-2'>
-								<button
-									type='button'
-									onClick={() => useMusicStore.getState().toggleMute()}
-									title={muted ? '取消静音' : '静音'}
-									aria-label={muted ? '取消静音' : '静音'}
-									className='text-secondary hover:text-brand flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white/10 md:h-9 md:w-9'>
-									<VolumeIcon className='h-4 w-4' />
-								</button>
-								<input
-									type='range'
-									min={0}
-									max={1}
-									step={0.01}
-									value={muted ? 0 : volume}
-									onChange={event => useMusicStore.getState().setVolume(Number(event.target.value))}
-									title='音量'
-									aria-label='音量'
-									className='h-1 w-12 cursor-pointer accent-[var(--color-brand)] md:w-16'
-								/>
-							</div>
-						</div>
-
-						<div className='mt-3 flex h-6 items-center md:mt-4 md:h-7'>
-							{activeLyric && <span className='text-brand w-full truncate text-xs font-bold italic md:text-sm'>“{activeLyric}”</span>}
+						{/* 唱臂 */}
+						<div
+							className='absolute -top-8 -left-4 w-[58%] origin-[18%_22%] drop-shadow-[0_10px_20px_rgba(0,0,0,0.6)] transition-transform duration-700'
+							style={{ transform: isPlaying ? 'rotate(2deg)' : 'rotate(-2deg)' }}>
+							<svg viewBox='0 0 220 220' fill='none' className='w-full'>
+								<circle cx='38' cy='40' r='17' fill='#e7e0cc' opacity='0.9' />
+								<circle cx='38' cy='40' r='7' fill='#a9a18c' />
+								<path d='M44 48 C 80 60, 120 85, 164 108' stroke='#e7e0cc' strokeWidth='7' strokeLinecap='round' />
+								<path d='M28 32 L 38 40' stroke='#cfc7b2' strokeWidth='4' strokeLinecap='round' />
+								<rect x='155' y='100' width='30' height='16' rx='5' transform='rotate(24 155 100)' fill='#e7e0cc' />
+								<rect x='150' y='112' width='12' height='7' rx='2' transform='rotate(24 150 112)' fill='#8f8877' />
+							</svg>
 						</div>
 					</div>
 				</div>
-			</section>
 
-			{/* 歌词 / 播放列表切换 */}
-			<div className='mb-3 flex gap-1 rounded-2xl border border-white/15 bg-white/[0.04] p-1 backdrop-blur-xl md:mb-4'>
-				<button
-					type='button'
-					onClick={() => setTab('lyrics')}
-					className={cn(
-						'flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all md:py-2.5 md:text-sm',
-						tab === 'lyrics' ? 'text-brand bg-white/12 shadow-sm' : 'text-secondary hover:text-primary'
-					)}>
-					<ScrollText className='h-4 w-4' />
-					歌词
-				</button>
-				<button
-					type='button'
-					onClick={() => setTab('playlist')}
-					className={cn(
-						'flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all md:py-2.5 md:text-sm',
-						tab === 'playlist' ? 'text-brand bg-white/12 shadow-sm' : 'text-secondary hover:text-primary'
-					)}>
-					<ListMusic className='h-4 w-4' />
-					播放列表
-				</button>
-			</div>
+				{/* 歌曲信息 + 歌词 */}
+				<div className='min-w-0 flex-1'>
+					<div className='mb-6'>
+						<h1 style={{ color: '#fff' }} className='truncate text-3xl font-semibold tracking-wide text-white md:text-4xl'>{song?.name ?? '未选择歌曲'}</h1>
+						{song?.alias && <p className='mt-1 text-base text-white/50'>{song.alias}</p>}
+						<div className='mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-white/40'>
+							{song?.album && <span>专辑：{song.album}</span>}
+							<span>歌手：{song?.artist}</span>
+						</div>
+					</div>
 
-			{tab === 'lyrics' ? (
-				<section className={cn(CARD, 'p-4 md:p-6')}>
-					<div
-						ref={lyricBoxRef}
-						className='scrollbar-none relative h-[280px] overflow-y-auto md:h-[400px]'
-						style={{
-							maskImage: 'linear-gradient(transparent, black 10%, black 90%, transparent)',
-							WebkitMaskImage: 'linear-gradient(transparent, black 10%, black 90%, transparent)'
-						}}>
+					<div ref={lyricBoxRef} className='scrollbar-none relative h-[50vh] min-h-[260px] overflow-y-auto px-2 md:h-[52vh] md:px-3'>
 						{lyrics.length > 0 ? (
-							<div className='space-y-3 py-12 md:space-y-5 md:py-20'>
-								{lyrics.map((line, lineIndex) => (
-									<div
-										key={`${line.time}-${lineIndex}`}
-										ref={lineIndex === activeLyricIndex ? activeLineRef : undefined}
-										onClick={() => {
-											const state = useMusicStore.getState()
-											state.seek((line.time / (state.duration || 1)) * 100)
-										}}
-										className={cn(
-											'cursor-pointer text-center transition-all duration-300 select-none',
-											lineIndex === activeLyricIndex
-												? 'text-brand scale-105 text-base font-black drop-shadow-sm md:text-xl'
-												: lineIndex < activeLyricIndex
-													? 'text-xs text-white/40 md:text-sm'
-													: 'text-secondary text-xs font-medium md:text-sm'
-										)}>
-										{line.text}
-									</div>
-								))}
+							<div className='space-y-3 py-[10vh] md:space-y-4 md:py-[14vh]'>
+								{lyrics.map((line, lineIndex) => {
+									const active = lineIndex === activeLyricIndex
+									const passed = lineIndex < activeLyricIndex
+									return (
+										<div
+											key={`${line.time}-${lineIndex}`}
+											ref={active ? activeLineRef : undefined}
+											onClick={() => {
+												const state = useMusicStore.getState()
+												state.seek((line.time / (state.duration || 1)) * 100)
+											}}
+											className='cursor-pointer rounded-lg px-1 py-1 transition-all duration-300 select-none'>
+											<div
+												className={cn(
+													'text-lg leading-relaxed md:text-xl',
+													active
+														? 'font-semibold text-white'
+														: passed
+															? 'text-white/22'
+															: 'text-white/45 hover:text-white/65'
+												)}>
+												{line.text}
+											</div>
+											{line.translation && (
+												<div
+													className={cn(
+														'mt-1 text-xs leading-relaxed md:text-sm',
+														active ? 'text-white/65' : passed ? 'text-white/18' : 'text-white/30'
+													)}>
+													{line.translation}
+												</div>
+											)}
+										</div>
+									)
+								})}
 							</div>
 						) : (
-							<div className='text-secondary flex h-full flex-col items-center justify-center gap-2'>
-								<ScrollText className='h-6 w-6' />
-								<span className='text-xs font-medium md:text-sm'>暂无歌词</span>
+							<div className='flex h-full flex-col items-center justify-center gap-2 text-white/35'>
+								<Music2 className='h-6 w-6' />
+								<span className='text-sm'>暂无歌词</span>
 							</div>
 						)}
 					</div>
-				</section>
-			) : (
-				<section className={cn(CARD, 'p-4 md:p-6')}>
-					<div className='scrollbar-none max-h-[280px] space-y-1 overflow-y-auto md:max-h-[400px]'>
-						{songs.map((item, itemIndex) => {
+				</div>
+			</div>
+
+			{/* 右侧按钮：显示 / 收起歌曲列表 */}
+			<button
+				type='button'
+				onClick={() => setListOpen(open => !open)}
+				aria-label={listOpen ? '收起歌曲列表' : '显示歌曲列表'}
+				title={listOpen ? '收起歌曲列表' : '显示歌曲列表'}
+				className='fixed top-1/2 right-0 z-40 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 border-white/20 bg-white/10 text-white/70 shadow-lg backdrop-blur transition-colors hover:bg-white/15 hover:text-white'>
+				{listOpen ? <ChevronRight className='h-3 w-3' /> : <ChevronLeft className='h-3 w-3' />}
+			</button>
+
+			{/* 歌曲列表抽屉 */}
+			<div
+				aria-hidden={!listOpen}
+				className={cn(
+					'fixed inset-y-0 right-0 z-30 w-[min(380px,92vw)] border-l border-white/10 bg-[#17160f]/[0.92] shadow-2xl backdrop-blur-2xl transition-transform duration-300',
+					listOpen ? 'translate-x-0' : 'pointer-events-none translate-x-full'
+				)}>
+				<div className='flex h-full flex-col pt-20 pb-28'>
+					<div className='flex items-center justify-between px-5 pb-4'>
+						<div>
+							<h2 className='text-base font-semibold text-white'>播放列表</h2>
+							<p className='mt-1 text-[11px] text-white/40'>
+								{search.trim() ? `${filteredSongs.length} / ${songs.length} 首` : `${songs.length} 首`}
+							</p>
+						</div>
+						<button
+							type='button'
+							onClick={() => {
+								setListOpen(false)
+								setSearch('')
+							}}
+							aria-label='关闭歌曲列表'
+							className='rounded-full p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white'>
+							<X className='h-4 w-4' />
+						</button>
+					</div>
+
+					<div className='px-4 pb-3'>
+						<div className='relative'>
+							<Search className='pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-white/35' />
+							<input
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder='搜索歌曲 / 歌手'
+								aria-label='搜索歌曲'
+								className='h-9 w-full rounded-lg border border-white/10 bg-white/[0.06] pr-9 pl-9 text-xs text-white outline-none placeholder:text-white/30 focus:border-white/25'
+							/>
+							{search && (
+								<button
+									type='button'
+									onClick={() => setSearch('')}
+									aria-label='清空搜索'
+									className='absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white'>
+									<X className='h-3.5 w-3.5' />
+								</button>
+							)}
+						</div>
+					</div>
+
+					<div className='scrollbar-none flex-1 overflow-y-auto px-2'>
+						{filteredSongs.length === 0 && <div className='py-12 text-center text-xs text-white/35'>没有找到相关歌曲</div>}
+						{filteredSongs.map(({ item, itemIndex }) => {
 							const active = itemIndex === index
 							return (
 								<button
@@ -288,47 +339,148 @@ export default function MusicClient() {
 									key={`${item.name}-${itemIndex}`}
 									onClick={() => useMusicStore.getState().playIndex(itemIndex)}
 									className={cn(
-										'group flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left transition-all duration-300 md:gap-3 md:px-3 md:py-3',
-										active ? 'bg-brand/10 shadow-sm' : 'hover:scale-[1.005] hover:bg-white/[0.06] hover:shadow-sm'
+										'group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors',
+										active ? 'bg-white/10' : 'hover:bg-white/[0.06]'
 									)}>
-									<div className='flex w-5 shrink-0 items-center justify-center md:w-6'>
+									<div className='flex w-5 shrink-0 items-center justify-center'>
 										{active && isPlaying ? (
-											<div className='flex h-4 items-end justify-center gap-[2px]'>
-												<span className='eq-bar bg-brand h-2 w-1 rounded-t-sm' />
-												<span className='eq-bar bg-brand h-3 w-1 rounded-t-sm' style={{ animationDelay: '150ms' }} />
-												<span className='eq-bar bg-brand h-4 w-1 rounded-t-sm' style={{ animationDelay: '300ms' }} />
+											<div className='flex h-4 items-end gap-[2px]'>
+												<span className='eq-bar h-2 w-[3px] rounded-t-sm bg-white' />
+												<span className='eq-bar h-3 w-[3px] rounded-t-sm bg-white' style={{ animationDelay: '150ms' }} />
+												<span className='eq-bar h-4 w-[3px] rounded-t-sm bg-white' style={{ animationDelay: '300ms' }} />
 											</div>
 										) : (
-											<span className={cn('text-[10px] font-bold tabular-nums md:text-xs', active ? 'text-brand' : 'text-secondary')}>
+											<span className={cn('text-[10px] tabular-nums', active ? 'text-white' : 'text-white/30')}>
 												{String(itemIndex + 1).padStart(2, '0')}
 											</span>
 										)}
 									</div>
-									<div className='relative h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-white/10 shadow-sm md:h-10 md:w-10'>
-										<Music2 className='text-secondary absolute inset-0 m-auto h-4 w-4' />
-										{item.pic && (
-											<img
-												src={item.pic}
-												alt=''
-												loading='lazy'
-												className='absolute inset-0 h-full w-full object-cover'
-												onError={event => {
-													event.currentTarget.style.display = 'none'
-												}}
-											/>
-										)}
+
+									<div className='relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-white/10'>
+										<Music2 className='absolute inset-0 m-auto h-4 w-4 text-white/30' />
+										<img
+											src={songCoverUrl(item)}
+											alt=''
+											loading='lazy'
+											className='absolute inset-0 h-full w-full object-cover'
+											onError={event => handleCoverError(event, item)}
+										/>
 									</div>
+
 									<div className='min-w-0 flex-1'>
-										<div className={cn('truncate text-xs font-bold md:text-sm', active ? 'text-brand' : 'text-primary')}>{item.name}</div>
-										<div className='text-secondary truncate text-[10px] font-medium md:text-xs'>{item.artist}</div>
+										<div className={cn('truncate text-sm', active ? 'font-semibold text-white' : 'text-white/75')}>{item.name}</div>
+										<div className='truncate text-[11px] text-white/35'>{item.artist}</div>
 									</div>
-									{active && <div className='text-brand shrink-0'>{isPlaying ? <Pause className='h-4 w-4' /> : <Play className='h-4 w-4' />}</div>}
+
+									{active && (
+										<span className='shrink-0 text-white'>{isPlaying ? <Pause className='h-4 w-4' /> : <Play className='h-4 w-4' />}</span>
+									)}
 								</button>
 							)
 						})}
 					</div>
-				</section>
-			)}
+
+					<div className='border-t border-white/10 p-4'>
+						<NeteaseOwner config={config} inline />
+					</div>
+				</div>
+			</div>
+
+			{/* 底部播放条 */}
+			<div className='fixed inset-x-0 bottom-0 z-[55] border-t border-white/10 bg-[#14130f]/[0.72] backdrop-blur-2xl'>
+				<div className='relative h-2 w-full'>
+					<div className='absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-white/15' />
+					<div className='absolute top-1/2 left-0 h-[2px] -translate-y-1/2 bg-white/80' style={{ width: `${progress}%` }} />
+					{duration > 0 &&
+						chorusMarkers.map(time => (
+							<span
+								key={time}
+								title='副歌'
+								className='absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70 ring-1 ring-black/30'
+								style={{ left: `${(time / duration) * 100}%` }}
+							/>
+						))}
+					<span className='absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow' style={{ left: `${progress}%` }} />
+					<input
+						type='range'
+						min={0}
+						max={100}
+						step={0.1}
+						value={progress}
+						onChange={event => useMusicStore.getState().seek(Number(event.target.value))}
+						title='播放进度'
+						aria-label='播放进度'
+						className='absolute inset-0 h-full w-full cursor-pointer opacity-0'
+					/>
+				</div>
+
+				<div className='mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 md:gap-6'>
+					<div className='min-w-0 flex-1'>
+						<div className='truncate text-sm font-semibold text-white'>{song?.name}</div>
+						<div className='truncate text-[11px] text-white/40'>{song?.artist}</div>
+					</div>
+
+					<div className='flex shrink-0 items-center gap-2 md:gap-4'>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().cycleMode()}
+							title={MODE_META[mode].label}
+							aria-label={MODE_META[mode].label}
+							className='flex h-8 w-8 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/10 hover:text-white'>
+							<ModeIcon className='h-4 w-4' />
+						</button>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().prev()}
+							title='上一首'
+							aria-label='上一首'
+							className='flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white'>
+							<SkipBack className='h-5 w-5' />
+						</button>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().toggle()}
+							title={isPlaying ? '暂停' : '播放'}
+							aria-label={isPlaying ? '暂停' : '播放'}
+							className='flex h-11 w-11 items-center justify-center rounded-full bg-white text-black shadow-lg transition-transform hover:scale-105'>
+							{isPlaying ? <Pause className='h-5 w-5' /> : <Play className='ml-0.5 h-5 w-5' />}
+						</button>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().next()}
+							title='下一首'
+							aria-label='下一首'
+							className='flex h-8 w-8 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white'>
+							<SkipForward className='h-5 w-5' />
+						</button>
+					</div>
+
+					<div className='flex flex-1 items-center justify-end gap-2'>
+						<span className='hidden text-[10px] tabular-nums text-white/35 sm:inline'>
+							{formatTime(currentTime)} / {formatTime(duration)}
+						</span>
+						<button
+							type='button'
+							onClick={() => useMusicStore.getState().toggleMute()}
+							title={muted ? '取消静音' : '静音'}
+							aria-label={muted ? '取消静音' : '静音'}
+							className='flex h-8 w-8 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/10 hover:text-white'>
+							<VolumeIcon className='h-4 w-4' />
+						</button>
+						<input
+							type='range'
+							min={0}
+							max={1}
+							step={0.01}
+							value={muted ? 0 : volume}
+							onChange={event => useMusicStore.getState().setVolume(Number(event.target.value))}
+							title='音量'
+							aria-label='音量'
+							className='hidden h-1 w-20 cursor-pointer accent-white sm:block'
+						/>
+					</div>
+				</div>
+			</div>
 		</div>
 	)
 }

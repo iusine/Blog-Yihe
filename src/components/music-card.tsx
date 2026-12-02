@@ -2,7 +2,6 @@
  * 点封面或歌名进入 /music，进入音乐页后本卡片隐藏；播放状态在全局 music-store 里，不会断播。 */
 'use client'
 
-import { useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import clsx from 'clsx'
@@ -12,7 +11,7 @@ import { useConfigStore } from '../app/(home)/stores/config-store'
 import { cardPosition } from '../app/(home)/home-layout'
 import { HomeDraggableLayer } from '../app/(home)/home-draggable-layer'
 import { useMusicStore } from '@/stores/music-store'
-import { DEFAULT_MUSIC_CONFIG } from '@/lib/meting'
+import { DEFAULT_MUSIC_CONFIG, songCoverUrl } from '@/lib/meting'
 
 export default function MusicCard() {
 	const pathname = usePathname()
@@ -30,15 +29,35 @@ export default function MusicCard() {
 	const muted = useMusicStore(state => state.muted)
 
 	const song = songs[index]
-	const ready = status === 'ready'
 	const VolumeIcon = muted || volume === 0 ? VolumeX : volume > 0.5 ? Volume2 : Volume1
 
 	const title = song?.name ?? (status === 'error' ? '音乐加载失败' : '我的音乐')
-	const subtitle = song?.artist ?? (status === 'error' ? error || '点击重试' : ready ? '网易云歌单' : '正在连接音乐...')
+	const subtitle = song?.artist ?? (status === 'error' ? error || '点击重试' : status === 'loading' ? '正在加载音乐...' : '点击封面进入音乐页')
 
-	useEffect(() => {
-		useMusicStore.getState().load(config)
-	}, [config])
+	// 首屏不预加载音频/歌词：等用户点封面或播放控制后再开始加载
+	const handleCoverClick = () => {
+		const state = useMusicStore.getState()
+		if (state.status === 'idle' || state.status === 'error') state.load(config, state.status === 'error', true)
+	}
+
+	const handleToggle = () => {
+		const state = useMusicStore.getState()
+		if (state.status === 'ready') {
+			state.toggle()
+			return
+		}
+		state.load(config, state.status === 'error', true)
+	}
+
+	const skipTrack = (direction: 'prev' | 'next') => {
+		const state = useMusicStore.getState()
+		if (state.status === 'ready') {
+			if (direction === 'next') state.next()
+			else state.prev()
+			return
+		}
+		state.load(config, state.status === 'error', true)
+	}
 
 	// 只在首页显示；进入 /music 后这个播放器消失
 	if (pathname !== '/') return null
@@ -67,17 +86,24 @@ export default function MusicCard() {
 					{/* 1. 专辑封面，点击进入音乐页 */}
 					<Link
 						href='/music'
+						prefetch={false}
 						aria-label='进入音乐页'
 						title='进入音乐页'
+						onClick={handleCoverClick}
 						className='group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-white/10'>
 						<Music2 className='text-secondary absolute inset-0 m-auto h-5 w-5' />
-						{song?.pic && (
+						{song && (
 							<img
-								src={song.pic}
+								src={songCoverUrl(song)}
 								alt=''
 								className='absolute inset-0 h-full w-full object-cover'
 								onError={event => {
-									event.currentTarget.style.display = 'none'
+									const image = event.currentTarget
+									if (!image.src.includes('/api/music/cover')) {
+										image.src = songCoverUrl(song)
+										return
+									}
+									image.style.display = 'none'
 								}}
 							/>
 						)}
@@ -89,7 +115,9 @@ export default function MusicCard() {
 					{/* 2. 歌名与歌手 */}
 					<Link
 						href='/music'
+						prefetch={false}
 						aria-label='进入音乐页'
+						onClick={handleCoverClick}
 						className='hover:bg-white/[0.08] flex h-16 min-w-0 flex-1 flex-col justify-center rounded-xl px-2.5 transition-colors'>
 						<div className='text-primary truncate text-sm font-bold'>{title}</div>
 						<div className='text-secondary mt-0.5 truncate text-xs'>{subtitle}</div>
@@ -99,28 +127,28 @@ export default function MusicCard() {
 					<div className='flex h-16 shrink-0 items-center gap-0.5 rounded-xl px-1'>
 						<button
 							type='button'
-							onClick={() => useMusicStore.getState().prev()}
+							onClick={() => skipTrack('prev')}
 							title='上一首'
 							aria-label='上一首'
-							disabled={!ready}
+							disabled={status === 'loading'}
 							className='text-primary hover:text-brand flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-white/10 disabled:opacity-40'>
 							<SkipBack className='h-3.5 w-3.5' />
 						</button>
 						<button
 							type='button'
-							onClick={() => useMusicStore.getState().toggle()}
+							onClick={handleToggle}
 							title={isPlaying ? '暂停' : '播放'}
 							aria-label={isPlaying ? '暂停' : '播放'}
-							disabled={!ready}
+							disabled={status === 'loading'}
 							className='bg-linear flex h-7 w-7 items-center justify-center rounded-full shadow-md transition-all hover:scale-105 hover:opacity-90 disabled:opacity-40'>
 							{isPlaying ? <Pause className='h-3.5 w-3.5' /> : <Play className='ml-0.5 h-3.5 w-3.5' />}
 						</button>
 						<button
 							type='button'
-							onClick={() => useMusicStore.getState().next()}
+							onClick={() => skipTrack('next')}
 							title='下一首'
 							aria-label='下一首'
-							disabled={!ready}
+							disabled={status === 'loading'}
 							className='text-primary hover:text-brand flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-white/10 disabled:opacity-40'>
 							<SkipForward className='h-3.5 w-3.5' />
 						</button>
@@ -130,7 +158,7 @@ export default function MusicCard() {
 					{status === 'error' ? (
 						<button
 							type='button'
-							onClick={() => useMusicStore.getState().load(config, true)}
+							onClick={() => useMusicStore.getState().load(config, true, true)}
 							title='重新加载'
 							aria-label='重新加载'
 							className='text-secondary hover:text-brand flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[10px] transition-colors'>

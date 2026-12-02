@@ -1,6 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type PointerEvent as ReactPointerEvent,
+	type SyntheticEvent,
+	type WheelEvent as ReactWheelEvent
+} from 'react'
 import { ImagePlus } from 'lucide-react'
 import PicbedImage from '@/components/picbed-image'
 import { formatMeDate, ME_BIRTH_DATE, type MePhoto } from '@/lib/me-types'
@@ -14,6 +23,21 @@ interface RiverTimelineProps {
 const FRAME_PAD = 8
 const CAPTION_H = 28
 const BIRTH_X = 40
+/** 图片未加载到尺寸时的占位比例 */
+const DEFAULT_ASPECT = 1.2
+/** 相框随图片比例变化，但限制在这个区间内，避免极端比例撑爆布局 */
+const MIN_ASPECT = 0.6
+const MAX_ASPECT = 1.6
+
+function clampAspect(value: number) {
+	if (!Number.isFinite(value) || value <= 0) return DEFAULT_ASPECT
+	return Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, value))
+}
+
+function imageHeightForPhoto(aspect: number, imageW: number, maxImageH: number) {
+	const raw = Math.round(imageW / aspect)
+	return Math.min(Math.max(64, raw), maxImageH)
+}
 
 type RiverGroup = {
 	year: string
@@ -23,7 +47,6 @@ type RiverGroup = {
 	width: number
 	center: number
 	centerRiverY: number
-	cardTop: number
 	shelfY: number
 	cardCenters: number[]
 }
@@ -32,6 +55,8 @@ type RiverLayout = {
 	height: number
 	cardW: number
 	frameH: number
+	imageW: number
+	maxImageH: number
 	contentWidth: number
 	groups: RiverGroup[]
 	pathD: string
@@ -53,6 +78,15 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 	const hoverRef = useRef(false)
 	const pointerRef = useRef({ x: 0, offset: 0 })
 	const [size, setSize] = useState({ width: 0, height: 0 })
+	/** 每张照片加载到的真实宽高比（宽/高），用来让相框跟随图片比例 */
+	const [ratios, setRatios] = useState<Record<string, number>>({})
+
+	const handleImageLoad = (photo: MePhoto, event: SyntheticEvent<HTMLImageElement>) => {
+		const { naturalWidth, naturalHeight } = event.currentTarget
+		if (!naturalWidth || !naturalHeight) return
+		const aspect = naturalWidth / naturalHeight
+		setRatios(prev => (prev[photo.id] === aspect ? prev : { ...prev, [photo.id]: aspect }))
+	}
 
 	useEffect(() => {
 		const element = viewportRef.current
@@ -83,14 +117,16 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 
 		const compact = width < 640
 		const cardW = compact ? 150 : width < 1024 ? 184 : 216
-		const imageH = Math.round((cardW - FRAME_PAD * 2) * 0.72)
-		const frameH = imageH + CAPTION_H + FRAME_PAD * 2
+		const imageW = cardW - FRAME_PAD * 2
+		// 上下两岸各留一半高度，相框再高也不能超出可视区域
+		const maxImageH = Math.max(110, Math.floor(height / 2 - 80))
+		const frameH = imageHeightForPhoto(DEFAULT_ASPECT, imageW, maxImageH) + CAPTION_H + FRAME_PAD * 2
 		const cardGap = compact ? 10 : 14
 		const groupGap = compact ? 44 : 64
 		const startX = Math.max(cardW + 30, compact ? 176 : 210)
-		const amplitude = compact ? 24 : 34
-		const stem = compact ? 24 : 32
-		const midY = height * 0.52
+		const amplitude = compact ? 18 : 22
+		const stem = compact ? 18 : 22
+		const midY = height * 0.5
 
 		const riverY = (x: number) => midY + Math.sin((x / 620) * Math.PI * 2 + 0.7) * amplitude
 
@@ -112,7 +148,6 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 			const cardCenters = items.map((_, itemIndex) => cursor + itemIndex * (cardW + cardGap) + cardW / 2)
 			const riverValues = cardCenters.map(riverY)
 			const shelfY = side === 'top' ? Math.min(...riverValues) - stem : Math.max(...riverValues) + stem
-			const cardTop = side === 'top' ? shelfY - 12 - frameH : shelfY + 12
 			const center = cursor + groupWidth / 2
 
 			groups.push({
@@ -123,7 +158,6 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 				width: groupWidth,
 				center,
 				centerRiverY: riverY(center),
-				cardTop,
 				shelfY,
 				cardCenters
 			})
@@ -151,6 +185,8 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 			height,
 			cardW,
 			frameH,
+			imageW,
+			maxImageH,
 			contentWidth,
 			groups,
 			pathD: pathPoints.join(' '),
@@ -160,7 +196,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 			endY: riverY(endX),
 			emptyCard
 		}
-	}, [photos, size])
+	}, [photos, size, ratios])
 
 	const maxOffset = layout ? Math.max(0, layout.contentWidth - size.width) : 0
 
@@ -229,7 +265,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 		return (
 			<div
 				ref={viewportRef}
-				className='river-timeline relative h-[clamp(460px,62vh,640px)] w-full'
+				className='river-timeline relative h-[clamp(520px,70vh,780px)] w-full'
 				aria-hidden
 			/>
 		)
@@ -240,7 +276,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 			ref={viewportRef}
 			role='region'
 			aria-label='河流式时间线，同一年份的照片在同一岸，可拖动查看'
-			className='river-timeline relative h-[clamp(460px,62vh,640px)] w-full cursor-grab touch-pan-y overflow-hidden select-none active:cursor-grabbing'
+			className='river-timeline relative h-[clamp(520px,70vh,780px)] w-full cursor-grab touch-pan-y overflow-hidden select-none active:cursor-grabbing'
 			onPointerDown={handlePointerDown}
 			onPointerMove={handlePointerMove}
 			onPointerUp={endDrag}
@@ -358,34 +394,39 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 
 						{group.items.map((photo, index) => {
 							const left = group.left + index * (layout.cardW + (size.width < 640 ? 10 : 14))
+							const aspect = clampAspect(ratios[photo.id])
+							const itemImageH = imageHeightForPhoto(aspect, layout.imageW, layout.maxImageH)
+							const itemFrameH = itemImageH + CAPTION_H + FRAME_PAD * 2
+							const itemTop = group.side === 'top' ? group.shelfY - 12 - itemFrameH : group.shelfY + 12
 							return (
 								<button
 									key={photo.id}
 									type='button'
+									title={photo.title}
 									onClick={() => {
 										if (movedRef.current) return
 										onOpenPhoto(photo)
 									}}
 									aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
 									className='absolute cursor-pointer text-left'
-									style={{ left, top: group.cardTop, width: layout.cardW }}>
+									style={{ left, top: itemTop, width: layout.cardW }}>
 									<div
 										className='group/card rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-brand/40'
 										style={{ background: 'var(--me-frame-bg)' }}>
 										<div
 											className='relative overflow-hidden rounded-xl'
-											style={{ height: layout.frameH - CAPTION_H - FRAME_PAD * 2, background: 'var(--me-photo-bg)' }}>
+											style={{ height: itemImageH, background: 'var(--me-photo-bg)' }}>
 											<PicbedImage
 												src={photo.src}
 												alt={photo.title || '时间线照片'}
 												className='h-full w-full object-contain transition duration-500 group-hover/card:scale-[1.03]'
 												draggable={false}
+												onLoad={event => handleImageLoad(photo, event)}
 											/>
 											<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
 										</div>
-										<div className='flex h-7 items-center justify-between gap-2 px-1.5'>
+										<div className='flex h-7 items-center justify-center px-1.5'>
 											<span className='font-mono text-[9px] tracking-[0.08em] text-secondary'>{formatMeDate(photo.date)}</span>
-											{photo.title ? <span className='truncate text-[11px] text-primary/80'>{photo.title}</span> : null}
 										</div>
 									</div>
 								</button>

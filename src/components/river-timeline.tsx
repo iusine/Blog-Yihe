@@ -442,18 +442,10 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 											aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
 											className='block w-full cursor-pointer text-left'
 											style={{ transformStyle: 'preserve-3d' }}>
-											{/* 相框本体：保持 preserve-3d，把 backdrop-blur 拆到独立背景层，避免压平 3D 子元素 */}
+											{/* 相框本体：保持 preserve-3d，不用 backdrop-filter（会压平 3D 子元素），也不给照片加模糊 */}
 											<div
-												className='group/card relative rounded-2xl border border-white/20 p-[8px] transition duration-300 hover:border-brand/40 hover:shadow-[0_36px_80px_-28px_var(--me-card-glow)]'
-												style={{ transformStyle: 'preserve-3d' }}>
-												<div
-													className='pointer-events-none absolute inset-0 rounded-2xl backdrop-blur-xl'
-													style={{
-														background: 'var(--me-frame-bg)',
-														boxShadow: '0 24px 60px -30px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.18)',
-														transform: 'translateZ(0)'
-													}}
-												/>
+												className='group/card relative rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] transition duration-300 hover:border-brand/40 hover:shadow-[0_36px_80px_-28px_var(--me-card-glow)]'
+												style={{ background: 'var(--me-frame-bg)', transformStyle: 'preserve-3d' }}>
 												<CardItem
 													translateZ={42}
 													className='relative overflow-hidden rounded-xl'

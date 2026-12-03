@@ -10,5 +10,41 @@
     "description": "我的日常开发与创作设备。",
     "specs": "i7-11800H RTX3060 16GB 1T SSD",
     "image": ""
+  },
+  {
+    "id": "device-1796283419496",
+    "name": "Lumix GX9",
+    "model": "GX系列",
+    "category": "相机",
+    "year": "2022",
+    "brand": "松下",
+    "status": "主力在役",
+    "description": "M4/3 画幅相机",
+    "specs": "搭配镜头： 20mm F1.7 一代 | 12-32nn F3.5-5.6 | 45-200mm F4-5.6",
+    "image": ""
+  },
+  {
+    "id": "device-1796283965727",
+    "name": "IQOO",
+    "model": "Z10 Turbo",
+    "category": "手机",
+    "year": "2025",
+    "brand": "vivo",
+    "status": "主力在役",
+    "description": "手机能打电话就行，拍照有相机😊",
+    "specs": "天机8400 满血版 12+512GB",
+    "image": ""
+  },
+  {
+    "id": "device-1796284283885",
+    "name": "Action 4",
+    "model": "运动相机",
+    "category": "相机",
+    "year": "2025",
+    "brand": "大疆",
+    "status": "主力在役",
+    "description": "",
+    "specs": "",
+    "image": ""
   }
 ]

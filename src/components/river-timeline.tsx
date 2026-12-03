@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { ImagePlus } from 'lucide-react'
 import PicbedImage from '@/components/picbed-image'
+import { CardContainer, CardBody, CardItem } from '@/components/ui/3d-card'
 import { formatMeDate, ME_BIRTH_DATE, type MePhoto } from '@/lib/me-types'
 
 interface RiverTimelineProps {
@@ -425,35 +426,56 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 							const itemFrameH = itemImageH + CAPTION_H + FRAME_PAD * 2
 							const itemTop = group.side === 'top' ? group.shelfY - 12 - itemFrameH : group.shelfY + 12
 							return (
-								<button
+								<CardContainer
 									key={photo.id}
-									type='button'
-									data-photo-id={photo.id}
-									title={photo.title}
-									onClick={() => onOpenPhoto(photo)}
-									aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
-									className='absolute cursor-pointer text-left'
-									style={{ left, top: itemTop, width: layout.cardW }}>
-									<div
-										className='group/card rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-brand/40'
-										style={{ background: 'var(--me-frame-bg)' }}>
-										<div
-											className='relative overflow-hidden rounded-xl'
-											style={{ height: itemImageH, background: 'var(--me-photo-bg)' }}>
-											<PicbedImage
-												src={photo.src}
-												alt={photo.title || '时间线照片'}
-												className='h-full w-full object-contain transition duration-500 group-hover/card:scale-[1.03]'
-												draggable={false}
-												onLoad={event => handleImageLoad(photo, event)}
-											/>
-											<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
-										</div>
-										<div className='flex h-7 items-center justify-center px-1.5'>
-											<span className='font-mono text-[9px] tracking-[0.08em] text-secondary'>{formatMeDate(photo.date)}</span>
-										</div>
-									</div>
-								</button>
+									className='absolute'
+									style={{ left, top: itemTop, width: layout.cardW }}
+									tiltEnabled={() => !draggingRef.current}
+									maxTilt={13}
+									liftZ={26}>
+									<CardBody className='w-full'>
+										<button
+											type='button'
+											data-photo-id={photo.id}
+											title={photo.title}
+											onClick={() => onOpenPhoto(photo)}
+											aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
+											className='block w-full cursor-pointer text-left'
+											style={{ transformStyle: 'preserve-3d' }}>
+											{/* 相框本体：保持 preserve-3d，把 backdrop-blur 拆到独立背景层，避免压平 3D 子元素 */}
+											<div
+												className='group/card relative rounded-2xl border border-white/20 p-[8px] transition duration-300 hover:border-brand/40 hover:shadow-[0_36px_80px_-28px_var(--me-card-glow)]'
+												style={{ transformStyle: 'preserve-3d' }}>
+												<div
+													className='pointer-events-none absolute inset-0 rounded-2xl backdrop-blur-xl'
+													style={{
+														background: 'var(--me-frame-bg)',
+														boxShadow: '0 24px 60px -30px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.18)',
+														transform: 'translateZ(0)'
+													}}
+												/>
+												<CardItem
+													translateZ={42}
+													className='relative overflow-hidden rounded-xl'
+													style={{ height: itemImageH, background: 'var(--me-photo-bg)' }}>
+													<PicbedImage
+														src={photo.src}
+														alt={photo.title || '时间线照片'}
+														className='h-full w-full object-contain transition duration-500 group-hover/card:scale-[1.03]'
+														draggable={false}
+														onLoad={event => handleImageLoad(photo, event)}
+													/>
+													<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
+												</CardItem>
+												<CardItem translateZ={64} className='relative flex h-7 items-center justify-center px-1.5'>
+													<span className='font-mono text-[9px] tracking-[0.08em] text-secondary transition-colors duration-300 group-hover/card:text-[color:var(--river-dot)]'>
+														{formatMeDate(photo.date)}
+													</span>
+												</CardItem>
+											</div>
+										</button>
+									</CardBody>
+								</CardContainer>
 							)
 						})}
 					</div>
@@ -493,6 +515,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 					--river-dot: #7dd3fc;
 					--me-frame-bg: rgba(255, 255, 255, 0.08);
 					--me-photo-bg: rgba(0, 0, 0, 0.26);
+					--me-card-glow: rgba(125, 211, 252, 0.35);
 				}
 				html[data-theme='light'] .river-timeline {
 					--river-1: #0ea5e9;
@@ -503,6 +526,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 					--river-dot: #0ea5e9;
 					--me-frame-bg: rgba(255, 255, 255, 0.42);
 					--me-photo-bg: rgba(15, 23, 42, 0.06);
+					--me-card-glow: rgba(14, 165, 233, 0.3);
 				}
 				@keyframes river-drift {
 					to { stroke-dashoffset: -198; }

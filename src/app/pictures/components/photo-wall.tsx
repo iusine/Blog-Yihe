@@ -122,7 +122,7 @@ export default function PhotoWall({ cityName, provinceName, photos, canUpload, o
 			animate={{ opacity: 1 }}
 			exit={{ opacity: 0 }}
 			transition={{ duration: 0.25 }}
-			className='fixed inset-0 z-40 bg-black/50 backdrop-blur-xl'>
+			className='photo-wall fixed inset-0 z-40 bg-black/50 backdrop-blur-xl'>
 			<div className='relative flex h-full w-full flex-col'>
 				<header className='relative z-30 flex flex-wrap items-center justify-between gap-3 px-5 pt-5 sm:px-8'>
 					<div className='flex items-center gap-3'>
@@ -184,25 +184,25 @@ export default function PhotoWall({ cityName, provinceName, photos, canUpload, o
 								key={photo.id}
 								type='button'
 								onPointerDown={event => handlePointerDown(event, photo)}
-								className='absolute cursor-grab transition-shadow duration-200 select-none active:cursor-grabbing'
+								className='polaroid-card absolute cursor-grab select-none active:cursor-grabbing'
 								style={{
 									left: `${clampPercent(position.x, insetX)}%`,
 									top: `${clampPercent(position.y, insetY)}%`,
 									zIndex: position.z,
 									transform: `translate(-50%, -50%) rotate(${position.rotate}deg) scale(${position.scale})`
 								}}>
-								<span className='block w-fit rounded-[10px] border-[6px] border-white bg-white/10 pb-5 shadow-[0_18px_36px_-18px_rgba(60,40,30,0.55)] transition-shadow'>
+								<span className='block w-fit rounded-[3px] bg-white p-[8px] pb-0 shadow-[0_18px_36px_-18px_rgba(60,40,30,0.55)] transition-shadow'>
 									<PicbedImage
 										src={photo.src}
 										alt={photo.title}
 										loading='lazy'
 										decoding='async'
-										className='block h-auto w-auto max-h-[190px] max-w-[330px] rounded-[4px] max-sm:max-h-[130px] max-sm:max-w-[180px]'
+										className='block h-auto w-auto max-h-[190px] max-w-[330px] rounded-[2px] max-sm:max-h-[130px] max-sm:max-w-[180px]'
 										draggable={false}
 									/>
-									<span className='mt-1.5 flex max-w-full items-center justify-between gap-2 px-1 text-[10px] text-white'>
+									<span className='flex h-10 max-w-full items-center justify-between gap-2 px-1 text-[11px] text-neutral-700'>
 										<span className='truncate'>{photo.title}</span>
-										<span className='text-secondary shrink-0'>{photo.date}</span>
+										<span className='shrink-0 text-[10px] text-neutral-500'>{photo.date}</span>
 									</span>
 								</span>
 							</button>
@@ -216,6 +216,17 @@ export default function PhotoWall({ cityName, provinceName, photos, canUpload, o
 					)}
 				</div>
 			</div>
+
+			<style>{`
+				/* 悬停聚焦：悬停的照片保持清晰，其余照片模糊变暗 */
+				.photo-wall .polaroid-card {
+					transition: filter 0.35s ease, opacity 0.35s ease;
+				}
+				.photo-wall:has(.polaroid-card:hover) .polaroid-card:not(:hover) {
+					filter: blur(4px) saturate(0.65) brightness(0.8);
+					opacity: 0.55;
+				}
+			`}</style>
 		</motion.div>
 	)
 }

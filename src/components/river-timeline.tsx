@@ -20,9 +20,8 @@ interface RiverTimelineProps {
 	onOpenPhoto: (photo: MePhoto) => void
 }
 
-/** 拍立得相框：上/左/右窄留白，底部宽边（下巴） */
-const FRAME_PAD = 10
-const CAPTION_H = 44
+const FRAME_PAD = 8
+const CAPTION_H = 28
 const BIRTH_X = 40
 /** 图片未加载到尺寸时的占位比例 */
 const DEFAULT_ASPECT = 1.2
@@ -137,8 +136,8 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 		// 每岸相框可用高度 = 半高 - 河流振幅 - 支架高度 - 卡片与支架间距(12)，再留 ~20px 给 hover 抬升与阴影，
 		// 否则竖版照片的相框会超出可视区域，上下边缘被裁掉
 		const availableFrameH = Math.max(120, Math.floor(height / 2 - amplitude - stem - 32))
-		const maxImageH = Math.max(64, availableFrameH - CAPTION_H - FRAME_PAD)
-		const frameH = imageHeightForPhoto(DEFAULT_ASPECT, imageW, maxImageH) + CAPTION_H + FRAME_PAD
+		const maxImageH = Math.max(64, availableFrameH - CAPTION_H - FRAME_PAD * 2)
+		const frameH = imageHeightForPhoto(DEFAULT_ASPECT, imageW, maxImageH) + CAPTION_H + FRAME_PAD * 2
 		const cardGap = compact ? 10 : 14
 		const groupGap = compact ? 44 : 64
 		const startX = Math.max(cardW + 30, compact ? 176 : 210)
@@ -316,7 +315,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 				hoverRef.current = false
 			}}
 			onWheel={handleWheel}>
-			<div ref={trackRef} className='river-track absolute top-0 left-0 will-change-transform' style={{ width: layout.contentWidth, height: layout.height }}>
+			<div ref={trackRef} className='absolute top-0 left-0 will-change-transform' style={{ width: layout.contentWidth, height: layout.height }}>
 				<svg
 					width={layout.contentWidth}
 					height={layout.height}
@@ -423,7 +422,7 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 							const left = group.left + index * (layout.cardW + (size.width < 640 ? 10 : 14))
 							const aspect = clampAspect(ratios[photo.id])
 							const itemImageH = imageHeightForPhoto(aspect, layout.imageW, layout.maxImageH)
-							const itemFrameH = itemImageH + CAPTION_H + FRAME_PAD
+							const itemFrameH = itemImageH + CAPTION_H + FRAME_PAD * 2
 							const itemTop = group.side === 'top' ? group.shelfY - 12 - itemFrameH : group.shelfY + 12
 							return (
 								<button
@@ -433,13 +432,13 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 									title={photo.title}
 									onClick={() => onOpenPhoto(photo)}
 									aria-label={`查看照片 ${photo.title || formatMeDate(photo.date)}`}
-									className='polaroid-card absolute cursor-pointer text-left'
+									className='absolute cursor-pointer text-left'
 									style={{ left, top: itemTop, width: layout.cardW }}>
 									<div
-										className='group/card rounded-[4px] border border-black/10 p-[10px] pb-0 shadow-[0_24px_50px_-26px_rgba(0,0,0,0.65)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_32px_60px_-24px_rgba(0,0,0,0.7)]'
+										className='group/card rounded-2xl border border-white/20 p-[8px] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-brand/40'
 										style={{ background: 'var(--me-frame-bg)' }}>
 										<div
-											className='relative overflow-hidden rounded-[2px] border border-black/5'
+											className='relative overflow-hidden rounded-xl'
 											style={{ height: itemImageH, background: 'var(--me-photo-bg)' }}>
 											<PicbedImage
 												src={photo.src}
@@ -448,9 +447,10 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 												draggable={false}
 												onLoad={event => handleImageLoad(photo, event)}
 											/>
+											<div className='pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent opacity-60' />
 										</div>
-										<div className='flex items-center justify-center' style={{ height: CAPTION_H }}>
-											<span className='font-averia text-[12px] tracking-[0.06em] text-neutral-600'>{formatMeDate(photo.date)}</span>
+										<div className='flex h-7 items-center justify-center px-1.5'>
+											<span className='font-mono text-[9px] tracking-[0.08em] text-secondary'>{formatMeDate(photo.date)}</span>
 										</div>
 									</div>
 								</button>
@@ -464,11 +464,11 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 						type='button'
 						onPointerDown={event => event.stopPropagation()}
 						onClick={onUpload}
-						className='polaroid-card absolute flex flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-neutral-400/60 text-neutral-700 transition hover:border-neutral-500 hover:text-neutral-900'
-						style={{ left: layout.emptyCard.left, top: layout.emptyCard.top, width: layout.cardW, height: layout.frameH, background: 'var(--me-frame-bg)' }}>
+						className='absolute flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-card text-secondary backdrop-blur-xl transition hover:border-brand/50 hover:text-primary'
+						style={{ left: layout.emptyCard.left, top: layout.emptyCard.top, width: layout.cardW, height: layout.frameH }}>
 						<ImagePlus className='h-6 w-6' />
 						<span className='text-sm'>上传第一张照片</span>
-						<span className='text-[10px] text-neutral-500'>同一年份会自动连在一起</span>
+						<span className='text-[10px] text-secondary'>同一年份会自动连在一起</span>
 					</button>
 				)}
 
@@ -491,8 +491,8 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 					--river-glow: rgba(125, 211, 252, 0.08);
 					--river-stem: rgba(255, 255, 255, 0.3);
 					--river-dot: #7dd3fc;
-					--me-frame-bg: rgba(247, 244, 236, 0.94);
-					--me-photo-bg: #e7e4dd;
+					--me-frame-bg: rgba(255, 255, 255, 0.08);
+					--me-photo-bg: rgba(0, 0, 0, 0.26);
 				}
 				html[data-theme='light'] .river-timeline {
 					--river-1: #0ea5e9;
@@ -501,19 +501,8 @@ export function RiverTimeline({ photos, onUpload, onOpenPhoto }: RiverTimelinePr
 					--river-glow: rgba(14, 165, 233, 0.1);
 					--river-stem: rgba(15, 23, 42, 0.38);
 					--river-dot: #0ea5e9;
-					--me-frame-bg: rgba(253, 251, 246, 0.97);
-					--me-photo-bg: #eceae4;
-				}
-				/* 悬停聚焦：悬停的卡片保持清晰并浮到最上层，其余卡片模糊变暗 */
-				.polaroid-card {
-					transition: filter 0.35s ease, opacity 0.35s ease;
-				}
-				.polaroid-card:hover {
-					z-index: 25;
-				}
-				.river-track:has(.polaroid-card:hover) .polaroid-card:not(:hover) {
-					filter: blur(4px) saturate(0.65) brightness(0.8);
-					opacity: 0.55;
+					--me-frame-bg: rgba(255, 255, 255, 0.42);
+					--me-photo-bg: rgba(15, 23, 42, 0.06);
 				}
 				@keyframes river-drift {
 					to { stroke-dashoffset: -198; }
